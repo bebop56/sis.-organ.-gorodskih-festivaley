@@ -11,7 +11,7 @@
                 <h1 class="card-title h3">{{ festival.title }}</h1>
                 <p class="card-text">
                     <strong>Площадка:</strong>
-                    <a href="{% url 'venues:detail' festival.venue.id %}">{{ festival.venue.name }}</a>
+                    <a href="{{ festival.venue.get_absolute_url }}">{{ festival.venue.name }}</a>
                     (вместимость {{ festival.venue.capacity }} чел.)
                 </p>
                 <p class="card-text">

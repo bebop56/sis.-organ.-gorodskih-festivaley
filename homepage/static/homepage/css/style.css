@@ -51,6 +51,14 @@ main {
     text-decoration: line-through;
 }
 
+.festival-status-completed {
+    font-weight: 500;
+}
+
+.festival-status-today {
+    font-weight: 700;
+}
+
 .festival-cancelled {
     opacity: 0.6;
 }

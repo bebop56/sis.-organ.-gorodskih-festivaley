@@ -1,4 +1,4 @@
-"""Представления фестивалей FestCity (ПР9: данные получаются через ORM)."""
+"""Представления фестивалей FestCity (ПР9–ПР10: данные через ORM)."""
 from datetime import date
 
 from django.core.paginator import Paginator
@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404, render
 from organizers.models import Organizer
 from venues.models import Venue
 
-from .models import Festival
+from .models import ACTIVE_STATUSES, Festival, FestivalStatus
 
 PAGE_SIZE = 3
 
@@ -22,6 +22,11 @@ SORT_OPTIONS = {
     "visitors": ("По числу посетителей", ("-expected_visitors", "title")),
 }
 DEFAULT_SORT = "date"
+
+# Условие активного фестиваля для статистики по связанным моделям:
+# менеджер active() нельзя вызвать внутри annotate(), поэтому условие
+# выражено через Q и те же значения ACTIVE_STATUSES.
+ACTIVE_FESTIVAL_Q = Q(festivals__status__in=ACTIVE_STATUSES)
 
 
 def _lower(field_name):
@@ -48,7 +53,7 @@ def _festivals_queryset(request):
 
     festivals_list = Festival.objects.select_related("venue", "organizer")
     if only_active:
-        festivals_list = festivals_list.filter(is_cancelled=False)
+        festivals_list = festivals_list.active()
     if query:
         festivals_list = festivals_list.annotate(
             title_lower=_lower("title"),
@@ -108,13 +113,14 @@ def festival_detail(request, festival_id):
 
 
 def statistics(request):
-    """Статистика по площадкам, организаторам и месяцам.
+    """Статистика по площадкам, организаторам, месяцам и статусам.
 
     Сводные показатели считаются через aggregate(), показатели по
     группам – через annotate() с группировкой, в том числе с условием
-    фильтрации внутри агрегатной функции.
+    фильтрации внутри агрегатной функции. Отменённые и завершённые
+    фестивали не учитываются в загрузке площадок.
     """
-    active = Festival.objects.filter(is_cancelled=False)
+    active = Festival.objects.active()
     summary = active.aggregate(
         festivals_count=Count("id"),
         visitors_total=Coalesce(Sum("expected_visitors"), 0),
@@ -124,29 +130,37 @@ def statistics(request):
         first_date=Min("festival_date"),
         last_date=Max("festival_date"),
     )
-    summary["cancelled_count"] = Festival.objects.filter(
-        is_cancelled=True
-    ).count()
+    summary["cancelled_count"] = Festival.objects.cancelled().count()
+    summary["completed_count"] = Festival.objects.completed().count()
+    summary["all_count"] = Festival.objects.count()
+
     by_venue = (
         Venue.objects.annotate(
             festivals_count=Count(
-                "festivals", filter=Q(festivals__is_cancelled=False)
+                "festivals", filter=ACTIVE_FESTIVAL_Q
             ),
             visitors_total=Coalesce(
                 Sum(
                     "festivals__expected_visitors",
-                    filter=Q(festivals__is_cancelled=False),
+                    filter=ACTIVE_FESTIVAL_Q,
                 ),
                 0,
             ),
         )
         .order_by("-festivals_count", "name")
     )
-    popular_venues = by_venue.filter(festivals_count__gt=1)
+    # Выборка by_venue уже вычисляется в шаблоне: фильтруем результат в
+    # Python, чтобы не выполнять второй почти такой же SQL-запрос.
+    popular_venues = [item for item in by_venue if item.festivals_count > 1]
     by_organizer = Organizer.objects.annotate(
         festivals_count=Count("festivals"),
         cancelled_count=Count(
-            "festivals", filter=Q(festivals__is_cancelled=True)
+            "festivals",
+            filter=Q(festivals__status=FestivalStatus.CANCELLED),
+        ),
+        completed_count=Count(
+            "festivals",
+            filter=Q(festivals__status=FestivalStatus.COMPLETED),
         ),
     ).order_by("-festivals_count", "name")
     by_month = (
@@ -158,11 +172,23 @@ def statistics(request):
         )
         .order_by("month")
     )
-    by_status = (
-        Festival.objects.values("is_cancelled")
-        .annotate(festivals_count=Count("id"))
-        .order_by("is_cancelled")
+
+    # Группировка ORM возвращает пары (статус, количество); список
+    # приводится к словарю, чтобы отобразить все четыре статуса, даже
+    # если для какого-то из них записей нет.
+    status_counts = dict(
+        Festival.objects.values_list("status").annotate(
+            festivals_count=Count("id")
+        )
     )
+    by_status = [
+        {
+            "status": value,
+            "label": label,
+            "festivals_count": status_counts.get(value, 0),
+        }
+        for value, label in FestivalStatus.choices
+    ]
     context = {
         "summary": summary,
         "by_venue": by_venue,

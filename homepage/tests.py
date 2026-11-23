@@ -1,6 +1,9 @@
-"""Тесты страниц веб-интерфейса FestCity (данные получаются через ORM)."""
+"""Тесты страниц веб-интерфейса FestCity (ПР9–ПР10)."""
+from datetime import date
+
 from django.test import TestCase
 
+from festcity.context_processors import site_info
 from festcity.testing import create_demo_data
 
 
@@ -18,11 +21,23 @@ class PagesTests(TestCase):
         self.assertContains(response, "FestCity")
         self.assertContains(response, "площадок в городе")
         self.assertContains(response, "Ближайшие фестивали")
+        self.assertEqual(response.context["stats"]["festivals"], 6)
+
+    def test_context_processor_supplies_common_data(self):
+        """Контекстный процессор передаёт имя, год и число площадок."""
+        info = site_info(None)
+        self.assertEqual(info["site_name"], "FestCity")
+        self.assertEqual(info["current_year"], date.today().year)
+        self.assertEqual(info["venues_count"], 4)
+        self.assertContains(self.client.get("/"), "площадок: 4")
 
     def test_venues_list_and_detail(self):
         """Список площадок и карточка площадки строятся по данным моделей."""
         self.assertContains(self.client.get("/venues/"), "Парк Горького")
-        self.assertContains(self.client.get("/venues/1/"), "Вместимость")
+        venue = self.data["venues"][0]
+        response = self.client.get(venue.get_absolute_url())
+        self.assertContains(response, "Вместимость")
+        self.assertContains(response, venue.slug)
 
     def test_festivals_list_and_detail(self):
         """Список фестивалей показывает статус, карточка – организатора."""
@@ -34,7 +49,10 @@ class PagesTests(TestCase):
 
     def test_missing_objects_return_404(self):
         """Отсутствующие объекты и адреса дают ответ 404."""
-        self.assertEqual(self.client.get("/venues/999/").status_code, 404)
+        self.assertEqual(
+            self.client.get("/venues/net-takoy-ploshchadki/").status_code,
+            404,
+        )
         self.assertEqual(self.client.get("/festivals/999/").status_code, 404)
         self.assertEqual(self.client.get("/nonexistent/").status_code, 404)
 
@@ -66,6 +84,7 @@ class PagesTests(TestCase):
         self.assertContains(response, "Найдено площадок: 2")
         response = self.client.get("/festivals/", {"status": "active"})
         self.assertNotContains(response, "Фестиваль фейерверков")
+        self.assertNotContains(response, "Осенний городской фестиваль")
 
     def test_statistics_page(self):
         """Страница статистики показывает агрегаты и группировки."""
@@ -73,3 +92,4 @@ class PagesTests(TestCase):
         self.assertTemplateUsed(response, "festivals/statistics.html")
         self.assertContains(response, "Популярные площадки")
         self.assertContains(response, "Анна Смирнова")
+        self.assertContains(response, "Завершён")

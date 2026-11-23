@@ -3,7 +3,7 @@
         <div>
             <h2 class="card-title h5">{{ venue.name|default:"Без названия" }}</h2>
             <p class="card-text text-muted mb-2">{{ venue.address|default:"адрес не указан" }}</p>
-            <a href="{% url 'venues:detail' venue.id %}" class="btn btn-sm btn-primary">
+            <a href="{{ venue.get_absolute_url }}" class="btn btn-sm btn-primary">
                 Подробнее
             </a>
         </div>

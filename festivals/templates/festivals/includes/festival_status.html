@@ -1,5 +1,9 @@
-{% if festival.is_cancelled %}
-    <span class="badge bg-secondary festival-status festival-status-cancelled">отменён</span>
+{% if festival.status == "cancelled" %}
+    <span class="badge bg-secondary festival-status festival-status-cancelled">{{ festival.status_label|lower }}</span>
+{% elif festival.status == "completed" %}
+    <span class="badge bg-light text-dark border festival-status festival-status-completed">{{ festival.status_label|lower }}</span>
+{% elif festival.status == "today" %}
+    <span class="badge bg-warning text-dark festival-status festival-status-today">{{ festival.status_label|lower }}</span>
 {% else %}
-    <span class="badge bg-success festival-status festival-status-active">запланирован</span>
+    <span class="badge bg-success festival-status festival-status-planned">{{ festival.status_label|lower }}</span>
 {% endif %}

@@ -1,11 +1,12 @@
 """Демонстрационные данные для автоматизированных тестов проекта.
 
 Модуль создаёт те же сущности, что хранятся в базе ПР7, но с датами,
-отсчитанными от текущего дня: тесты не зависят от календаря.
+отсчитанными от текущего дня: тесты не зависят от календаря. В ПР10
+признак отмены заменён полем status со значениями FestivalStatus.
 """
 from datetime import date, timedelta
 
-from festivals.models import Festival
+from festivals.models import Festival, FestivalStatus
 from organizers.models import Organizer
 from venues.models import Venue
 
@@ -14,7 +15,7 @@ def create_demo_data():
     """Создать площадки, организаторов и фестивали для тестов.
 
     Возвращает словарь с созданными объектами и датами, чтобы тесты
-    могли проверять фильтрацию и статистику.
+    могли проверять фильтрацию, статусы и статистику.
     """
     today = date.today()
     park = Venue.objects.create(
@@ -75,7 +76,7 @@ def create_demo_data():
         organizer=anna,
         festival_date=today - timedelta(days=10),
         expected_visitors=4500,
-        is_cancelled=True,
+        status=FestivalStatus.CANCELLED,
     )
     light = Festival.objects.create(
         title="Зимний фестиваль света",
@@ -104,7 +105,15 @@ def create_demo_data():
         organizer=igor,
         festival_date=busy_day,
         expected_visitors=900,
-        is_cancelled=True,
+        status=FestivalStatus.CANCELLED,
+    )
+    completed = Festival.objects.create(
+        title="Осенний городской фестиваль",
+        venue=square,
+        organizer=igor,
+        festival_date=today - timedelta(days=5),
+        expected_visitors=800,
+        status=FestivalStatus.COMPLETED,
     )
     return {
         "today": today,
@@ -112,10 +121,19 @@ def create_demo_data():
         "venues": [park, embankment, square, hall],
         "organizers": [anna, igor, maria],
         "festivals": [
-            food, jazz, book, fireworks, light, fair, theatre, cancelled_jazz
+            food,
+            jazz,
+            book,
+            fireworks,
+            light,
+            fair,
+            theatre,
+            cancelled_jazz,
+            completed,
         ],
         "food": food,
         "jazz": jazz,
         "fireworks": fireworks,
         "cancelled_jazz": cancelled_jazz,
+        "completed": completed,
     }

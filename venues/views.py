@@ -1,4 +1,4 @@
-"""Представления площадок FestCity (ПР9: данные получаются через ORM)."""
+"""Представления площадок FestCity (ПР9–ПР10: данные получаются через ORM)."""
 from datetime import date
 
 from django.db.models import Count
@@ -37,27 +37,27 @@ def venues(request):
     return render(request, "venues/venue_list.html", context)
 
 
-def venue_detail(request, venue_id):
+def venue_detail(request, slug):
     """Карточка площадки, её доступность сегодня и фестивали на ней.
 
-    Площадка получается по идентификатору с обработкой отсутствия записи
-    (get_object_or_404), а связанные фестивали загружаются одним запросом
-    вместе с организаторами (select_related).
+    Площадка выбирается по slug (ПР10). Обратная связь использует методы
+    пользовательского менеджера: active() и for_date() учитывают статус
+    фестиваля, поэтому отменённое мероприятие площадку не блокирует.
     """
     venue = get_object_or_404(
-        Venue.objects.annotate(festivals_count=Count("festivals")),
-        pk=venue_id,
+        Venue.objects.annotate(festivals_total=Count("festivals")),
+        slug=slug,
     )
     festivals_list = venue.festivals.select_related("organizer").order_by(
         "festival_date"
     )
-    busy_today = venue.festivals.filter(
-        festival_date=date.today(),
-        is_cancelled=False,
-    ).exists()
+    busy_today = (
+        venue.festivals.active().for_date(date.today()).exists()
+    )
     context = {
         "venue": venue,
         "festivals": festivals_list,
+        "festivals_total": venue.festivals_total,
         "available": not busy_today,
     }
     return render(request, "venues/venue_detail.html", context)
@@ -68,7 +68,8 @@ def available_venues(request):
 
     Занятость определяется через исключение связанных записей: площадка
     отбрасывается, только если на выбранную дату у неё есть активный
-    (не отменённый) фестиваль.
+    (не отменённый и не завершённый) фестиваль. Статус проверяется
+    менеджером Festival.objects.active().
     """
     festival_date = request.GET.get("date", "")
     visitors = parse_positive_int(request.GET.get("visitors")) or 1
@@ -76,13 +77,12 @@ def available_venues(request):
     venues_list = Venue.objects.none()
     if festival_date:
         try:
-            date.fromisoformat(festival_date)
+            selected_date = date.fromisoformat(festival_date)
         except ValueError:
             error = "Укажите дату в формате ГГГГ-ММ-ДД."
         else:
-            busy_venues = Festival.objects.filter(
-                festival_date=festival_date,
-                is_cancelled=False,
+            busy_venues = Festival.objects.active().for_date(
+                selected_date
             ).values("venue_id")
             venues_list = (
                 Venue.objects.filter(capacity__gte=visitors)

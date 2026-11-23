@@ -13,7 +13,10 @@ FestCity – приложение для планирования городск
 (модуль `sqlite3` стандартной библиотеки). С ПР9 страницы работают через
 Django ORM: сущности описаны моделями, структура базы управляется
 миграциями, а выборки, фильтрация, поиск, сортировка, агрегирование
-и постраничный вывод выполняются средствами ORM.
+и постраничный вывод выполняются средствами ORM. В ПР10 добавлены
+настроенная административная панель, статусы `FestivalStatus` вместо
+логического признака отмены, пользовательский `QuerySet`/менеджер,
+адреса площадок по `slug`, контекстный процессор и Django Debug Toolbar.
 
 Как установить и запустить проект на Windows – см. раздел
 [«Запуск на Windows (пошагово)»](#запуск-на-windows-пошагово).
@@ -39,7 +42,8 @@ Django ORM: сущности описаны моделями, структура
 - **Площадка** (Venue) – место проведения: название, адрес, вместимость;
 - **Организатор** (Organizer) – пользователь системы: имя, e-mail;
 - **Фестиваль** (Festival) – мероприятие: название, дата, площадка,
-  организатор, ожидаемое число посетителей, признак отмены.
+  организатор, ожидаемое число посетителей и статус (`planned`, `today`,
+  `completed`, `cancelled`).
 
 ## Основные функции
 
@@ -66,6 +70,9 @@ Django ORM: сущности описаны моделями, структура
 - Python 3.11+;
 - Django 5.2 – веб-фреймворк;
 - Django ORM и миграции – работа со структурой и данными базы;
+- Django Admin – администрирование моделей;
+- Django Debug Toolbar – локальный анализ SQL-запросов;
+- Unidecode – транслитерация названий площадок для `slug`;
 - Django Template Language (DTL) – шаблоны страниц;
 - HTML – разметка страниц;
 - CSS (собственный `style.css`) и Bootstrap 5.3 – оформление страниц;
@@ -82,16 +89,18 @@ Django ORM: сущности описаны моделями, структура
 | `/venues/` | `venues:list` | `venues.views.venues` | `venues/venue_list.html` |
 | `/venues/?min_capacity=N` | `venues:list` | `venues.views.venues` | `venues/venue_list.html` |
 | `/venues/available/?date=&visitors=` | `venues:available` | `venues.views.available_venues` | `venues/available.html` |
-| `/venues/<int:venue_id>/` | `venues:detail` | `venues.views.venue_detail` | `venues/venue_detail.html` |
+| `/venues/<slug:slug>/` | `venues:detail` | `venues.views.venue_detail` | `venues/venue_detail.html` |
 | `/festivals/` | `festivals:list` | `festivals.views.festivals` | `festivals/festival_list.html` |
 | `/festivals/?q=&status=&sort=&page=` | `festivals:list` | `festivals.views.festivals` | `festivals/festival_list.html` (поиск, фильтр, сортировка, страницы) |
 | `/festivals/statistics/` | `festivals:statistics` | `festivals.views.statistics` | `festivals/statistics.html` |
 | `/festivals/<int:festival_id>/` | `festivals:detail` | `festivals.views.festival_detail` | `festivals/festival_detail.html` |
 
 Параметры списка фестивалей: `q` – поиск по названию, площадке
-и организатору без учёта регистра; `status=active` – только не отменённые;
-`venue=<id>` – фестивали одной площадки; `sort` – одно из значений
-`date`, `date_desc`, `title`, `venue`, `visitors`; `page` – номер страницы.
+и организатору без учёта регистра; `status=active` – только активные
+(`planned`/`today`); `venue=<id>` – фестивали одной площадки; `sort` – одно
+из значений `date`, `date_desc`, `title`, `venue`, `visitors`; `page` –
+номер страницы. Карточка площадки открывается по латинскому `slug`,
+например `/venues/park-gorkogo-1/`.
 
 Если площадка или фестиваль не найдены, шаблон выводит сообщение
 (`{% if %}` / `{% else %}`), а `render()` возвращает код 404.
@@ -239,7 +248,7 @@ python -m db.import_json
 добавление площадок и организаторов, поиск), работают в консольной версии
 и появятся в вебе вместе с формами и POST-запросами.
 
-## Django ORM (ПР9)
+## Django ORM (ПР9–ПР10)
 
 С ПР9 веб-часть обращается к данным через Django ORM. Исходная база ПР7
 `data/festcity.sqlite` сохранена как источник данных, а Django работает
@@ -249,19 +258,28 @@ python -m db.import_json
 
 | Модель | Приложение | Поля | Связи и ограничения |
 |--------|-----------|------|---------------------|
-| `Venue` – площадка | `venues` | `name`, `address`, `capacity` | сортировка по убыванию вместимости; `capacity ≥ 1` |
+| `Venue` – площадка | `venues` | `name`, `address`, `capacity`, `slug` | сортировка по убыванию вместимости; `capacity ≥ 1`; `slug` уникален |
 | `Organizer` – организатор | `organizers` | `name`, `email` | `email` уникален |
-| `Festival` – фестиваль | `festivals` | `title`, `festival_date`, `expected_visitors`, `is_cancelled` | `venue` → `Venue`, `organizer` → `Organizer` (`on_delete=PROTECT`, `related_name="festivals"`) |
+| `Festival` – фестиваль | `festivals` | `title`, `festival_date`, `expected_visitors`, `status` | `venue` → `Venue`, `organizer` → `Organizer` (`on_delete=PROTECT`, `related_name="festivals"`) |
 
 Ограничения уровня базы заданы в `Meta.constraints` модели `Festival`:
-уникальность пары «площадка + дата» для неотменённых фестивалей
+уникальность пары «площадка + дата» для активных статусов `planned`/`today`
 (`unique_active_festival_per_venue_day`) и положительное число
 посетителей (`festival_expected_visitors_positive`).
 Параметр `on_delete=PROTECT` не позволяет удалить площадку или
 организатора, за которыми закреплены фестивали.
 
-Модель `Festival` вычисляет `status` (запланирован, идёт сегодня,
-завершён, отменён), `status_label`, `load_percent` и `days_left()`.
+Поле `status` (`FestivalStatus.TextChoices`) заменило булево `is_cancelled`
+в ПР10. Значения: `planned` (запланирован), `today` (идёт сегодня),
+`completed` (завершён), `cancelled` (отменён). Свойство `is_cancelled`
+оставлено только для обратной совместимости и больше не хранится в базе.
+Модель предоставляет `status_label`, `load_percent`, `days_left()`,
+методы `cancel()`/`restore()` и `get_absolute_url()`.
+
+Slug площадки строится как `slugify(unidecode(name)) + "-" + pk`:
+кириллическое название транслитерируется, а идентификатор гарантирует
+уникальность. Slug создаётся один раз при сохранении и не меняется при
+переименовании площадки.
 
 ### Миграции и перенос данных
 
@@ -269,7 +287,17 @@ python -m db.import_json
 python manage.py makemigrations venues organizers festivals
 python manage.py migrate
 python manage.py load_festival_data
+python manage.py makemigrations --check --dry-run
 ```
+
+Основные миграции ПР10: `festivals/0002_festival_status.py` (добавление
+`status`, перенос данных из `is_cancelled`, замена частичного индекса),
+`venues/0002_venue_slug.py`, `venues/0003_populate_venue_slugs.py`,
+`venues/0004_finalize_venue_slug.py` (добавление и заполнение `slug`),
+`organizers/0002_organizer_help_text.py` (русские подсказки полей).
+В SQLite `AlterConstraint` является пустой операцией, поэтому старый
+индекс удаляется через `RemoveConstraint` и создаётся заново через
+`AddConstraint`.
 
 `load_festival_data` – команда приложения `festivals`. Она читает базу ПР7
 в режиме «только чтение», переносит записи через `bulk_create()`
@@ -289,9 +317,10 @@ venues: 4, organizers: 3, festivals: 7
 | 1 | `objects.all()` | список площадок и фестивалей |
 | 2 | `get_object_or_404()` | карточки фестиваля и площадки |
 | 3 | `filter(capacity__gte=...)` | фильтр площадок по вместимости |
-| 4 | `filter(festival_date=..., is_cancelled=False)` | проверка занятости площадки |
+| 4 | `Festival.objects.active().for_date(...)` | проверка занятости площадки |
 | 5 | `filter(venue_id=...)` | фестивали выбранной площадки |
-| 6 | `filter(is_cancelled=False)` | только активные фестивали |
+| 6 | `Festival.objects.active()` | только активные (`planned`/`today`) фестивали |
+| 6a | `cancelled()`, `completed()`, `upcoming()` | остальные методы `FestivalQuerySet` |
 | 7 | `exclude(pk__in=...)` с подзапросом | свободные площадки на дату |
 | 8 | объединение условий через `Q` | поиск по названию, площадке, организатору |
 | 9 | `Func(F("title"), function="unicode_lower")` | поиск без учёта регистра для кириллицы |
@@ -307,6 +336,11 @@ venues: 4, organizers: 3, festivals: 7
 | 19 | `[:3]` | три ближайших фестиваля на главной |
 | 20 | `Coalesce(Sum(...), 0)` | пустые суммы заменяются нулём |
 
+Менеджер `Festival.objects` создан из `FestivalQuerySet`: методы `active()`,
+`cancelled()`, `completed()`, `for_date()` и `upcoming()` используются
+в представлениях и в admin-действиях, поэтому условия статуса заданы
+в одном месте.
+
 Параметры запроса проверяются: номер площадки принимается только как
 целое число, поле сортировки выбирается из словаря `SORT_OPTIONS`,
 поэтому пользовательское значение не попадает в `order_by()` напрямую.
@@ -320,6 +354,94 @@ SQLite `unicode_lower`: встроенная `LOWER()` меняет регист
 
 Ссылки пагинации строятся тегом `{% querystring page=... %}` и сохраняют
 поиск, фильтр и сортировку при переходе между страницами.
+
+## Администрирование и оптимизация (ПР10)
+
+Задание ПР10 адаптировано под сквозной проект FestCity: `Room` → `Venue`,
+`User` → `Organizer`, `Booking` → `Festival`.
+
+### Django Admin
+
+Все три модели зарегистрированы в административной панели. Заголовки
+сайта заданы в `festcity/urls.py`: «FestCity — администрация»,
+«Управление данными фестивалей». Русскоязычные названия приложений, моделей
+и полей заданы через `verbose_name`/`verbose_name_plural` и `help_text`.
+
+| Модель | Список (`list_display`) | Поиск | Фильтры |
+|--------|-------------------------|-------|---------|
+| `Venue` | название, адрес, вместимость, slug, число фестивалей | `name`, `address`, `slug` | `HasFestivalsFilter` |
+| `Organizer` | имя, e-mail, число фестивалей | `name`, `email` | — |
+| `Festival` | название, площадка, организатор, дата, статус, посетители, дней до начала | по названию и связанным площадке/организатору | `status`, `festival_date`, `venue`, `organizer` + `date_hierarchy` |
+
+Дополнительно настроены `ordering`, `list_per_page = 20`,
+`autocomplete_fields`, `readonly_fields` для вычисляемых значений и
+`fieldsets`. В карточках площадки и организатора показываются связанные
+фестивали через `TabularInline` с `show_change_link = True`. Массовые
+действия «Отменить выбранные фестивали» и «Снять статус «Отменён»»
+изменяют `status`; второе учитывает конфликты unique-ограничения.
+
+Скриншоты: [список моделей](../reports/pr10_admin_index.png),
+[список фестивалей](../reports/pr10_admin_festival_changelist.png),
+[поиск по площадке](../reports/pr10_admin_festival_search.png),
+[inline площадки](../reports/pr10_admin_venue_inline.png),
+[inline организатора](../reports/pr10_admin_organizer_inline.png).
+
+### Статусы, менеджер и slug
+
+- вместо поля `is_cancelled` появилось поле `status` с `TextChoices`;
+  данные перенесены миграцией (`is_cancelled=True` → `cancelled`,
+  остальные — по дате: `today`/`completed`/`planned`);
+- `FestivalQuerySet` + `FestivalManager` предоставляют `active()`,
+  `cancelled()`, `completed()`, `for_date()`, `upcoming()`;
+- активными считаются только `planned` и `today`: отменённые и завершённые
+  фестивали не блокируют площадку и не попадают в сводки;
+- `Venue.slug` заполняется при создании и в массовой загрузке,
+  `get_absolute_url()` возвращает `/venues/<slug>/`;
+- контекстный процессор `festcity.context_processors.site_info` передаёт
+  `site_name`, `current_year` и `venues_count` в навигацию и подвал.
+
+### Анализ SQL с Django Debug Toolbar
+
+Django Debug Toolbar включён только при `DEBUG = True` для `INTERNAL_IPS`
+и подключён в `INSTALLED_APPS`/`MIDDLEWARE`/URL-шаблонах. Количество
+запросов замерено `CaptureQueriesContext` при `DEBUG=False`, чтобы в счёт
+не попадали служебные запросы самого toolbar.
+
+| Сценарий | Запросов |
+|----------|----------|
+| главная `/` | 4 |
+| список площадок `/venues/` | 3 |
+| карточка площадки по slug | 4 |
+| поиск свободных площадок | 2 |
+| список фестивалей `/festivals/` | 3 |
+| поиск + фильтр + сортировка | 3 |
+| статистика `/festivals/statistics/` | 9 |
+| главная Admin | 4 |
+| поиск в Admin | 10 |
+
+Оптимизации: `select_related("venue", "organizer")` убирает N+1-запросы
+в списках и карточках; занятость проверяется одним `EXISTS`; свободные
+площадки считаются подзапросом `exclude(pk__in=...)`; статистика использует
+`aggregate()`/`annotate()` и `filter=Q(...)`. Повторный запрос по площадкам
+удалён: `popular_venues` теперь фильтрует уже вычисленный `by_venue`
+(было 10 запросов, стало 9).
+
+Полный лог: [sql_analysis_pr10.txt](../reports/sql_analysis_pr10.txt).
+Скриншоты: [панель SQL](../reports/pr10_ddt_sql.png),
+[раскрытый запрос](../reports/pr10_ddt_sql_detail.png),
+[список фестивалей с пагинацией](../reports/pr10_festival_list.png),
+[страница статистики](../reports/pr10_statistics.png),
+[карточка по slug](../reports/pr10_venue_detail_slug.png).
+
+### Результаты проверок
+
+```powershell
+python manage.py check                            # System check identified no issues
+python manage.py makemigrations --check --dry-run # No changes detected
+python manage.py test                             # 59 тестов, OK
+pytest -v                                         # 24 теста, все passed
+flake8 . --extend-exclude=venv                    # без замечаний
+```
 
 ## Классы предметной области (ПР3)
 
@@ -377,8 +499,9 @@ city_festivals/
 ├── storage.py           – JSON ⇄ объекты, load_all()
 ├── utils.py             – безопасный ввод чисел и дат
 ├── festcity/            – пакет настроек Django-проекта
-│   ├── settings.py
-│   ├── urls.py          – корневые маршруты и handler404
+│   ├── settings.py      – Django, DDT, контекстный процессор
+│   ├── urls.py          – корневые маршруты, Admin, DDT, handler404
+│   ├── context_processors.py – site_info (ПР10)
 │   ├── testing.py       – демонстрационные данные для тестов
 │   ├── asgi.py
 │   └── wsgi.py
@@ -398,8 +521,9 @@ city_festivals/
 │   ├── views.py
 │   └── tests.py         – тесты страниц (python manage.py test)
 ├── venues/              – площадки: модель и страницы
-│   ├── models.py        – Venue (ПР9)
-│   ├── migrations/      – миграции структуры базы
+│   ├── models.py        – Venue, slug, get_absolute_url (ПР9–ПР10)
+│   ├── migrations/      – миграции структуры базы (0002–0004)
+│   ├── admin.py         – настройки Django Admin (ПР10)
 │   ├── templates/venues/
 │   │   ├── venue_list.html
 │   │   ├── available.html
@@ -408,13 +532,15 @@ city_festivals/
 │   ├── urls.py
 │   ├── views.py
 │   └── tests.py         – тесты модели и страниц площадок
-├── organizers/          – организаторы: модель (ПР9)
-│   ├── models.py        – Organizer
-│   ├── migrations/
+├── organizers/          – организаторы: модель (ПР9–ПР10)
+│   ├── models.py        – Organizer, festivals_count()
+│   ├── migrations/      – 0002_organizer_help_text
+│   ├── admin.py         – настройки Django Admin (ПР10)
 │   └── tests.py
 ├── festivals/           – фестивали: модель, страницы, перенос данных
-│   ├── models.py        – Festival, FestivalStatus
-│   ├── migrations/
+│   ├── models.py        – Festival, FestivalStatus, FestivalQuerySet
+│   ├── migrations/      – 0002_festival_status
+│   ├── admin.py         – настройки Django Admin (ПР10)
 │   ├── management/commands/load_festival_data.py – перенос из базы ПР7
 │   ├── templates/festivals/
 │   │   ├── festival_list.html
@@ -513,7 +639,8 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Устанавливаются Django 5.2, pytest и flake8. Проверка:
+Устанавливаются Django 5.2, django-debug-toolbar, Unidecode, pytest
+и flake8. Проверка:
 
 ```powershell
 python -m django --version
@@ -545,6 +672,8 @@ festivals: 7
 ```powershell
 python manage.py migrate
 python manage.py load_festival_data
+$env:DJANGO_SUPERUSER_PASSWORD='AdminPass-PR10-2026'
+python manage.py createsuperuser --noinput --username admin --email admin@festcity.ru
 ```
 
 Ожидаемый вывод команды переноса:
@@ -573,11 +702,16 @@ python manage.py runserver
 |-------|-----------------|
 | http://127.0.0.1:8000/ | главная: сводка и ближайшие фестивали |
 | http://127.0.0.1:8000/venues/ | список площадок, фильтр по вместимости |
-| http://127.0.0.1:8000/venues/1/ | карточка площадки |
+| http://127.0.0.1:8000/venues/park-gorkogo-1/ | карточка площадки по slug |
 | http://127.0.0.1:8000/venues/available/ | поиск свободных площадок на дату |
 | http://127.0.0.1:8000/festivals/ | список, поиск, сортировка, страницы |
 | http://127.0.0.1:8000/festivals/1/ | карточка фестиваля |
 | http://127.0.0.1:8000/festivals/statistics/ | статистика |
+| http://127.0.0.1:8000/admin/ | административная панель (логин `admin`) |
+
+На страницах сайта справа появляется зелёный маркер Django Debug Toolbar;
+нажмите на него и выберите панель SQL, чтобы увидеть запросы текущей
+страницы. В конфигурации включён `SHOW_COLLAPSED = True`.
 
 Остановить сервер – **Ctrl+C** в окне PowerShell.
 
@@ -632,10 +766,16 @@ python manage.py runserver
 фестиваля и восстановление связей при загрузке из JSON, а также
 создание базы SQLite, импорт данных, проверку внешних ключей
 и SQL-запрос поиска свободных площадок (`tests/test_database.py`).
+Кроме того, тесты Django проверяют статусы и менеджер `Festival`,
+`slug` площадок, поиск/фильтры/сортировку/пагинацию, статистику,
+контекстный процессор и административную панель (включая inlines
+и массовые действия).
 
 ```powershell
-pytest -v
-python manage.py test
+pytest -v                    # 24 теста консольного слоя
+python manage.py test        # 59 тестов Django
+python manage.py makemigrations --check --dry-run
+python manage.py check
 ```
 
 ## Проверка качества кода
@@ -655,11 +795,14 @@ flake8 . --extend-exclude=venv
 - ПР6 – шаблоны Django (наследование, include, контекст, циклы, условия,
   фильтры, именованные URL), собственные CSS, JavaScript и изображение;
 - ПР7 – база данных SQLite, перенос данных из JSON, SQL-запросы,
-  страницы поиска свободных площадок и статистики на данных из базы.
+  страницы поиска свободных площадок и статистики на данных из базы;
+- ПР9 – Django ORM, миграции, перенос данных из базы ПР7, выборки,
+  фильтрация, поиск, сортировка, агрегаты и пагинация через ORM;
+- ПР10 – Django Admin, статусы `FestivalStatus`, `FestivalQuerySet`
+  и менеджер, `Venue.slug`, контекстный процессор, DDT и оптимизация SQL.
 
 На следующих этапах планируется:
 
-- переход от SQL-запросов к моделям Django ORM;
 - формы планирования и отмены фестивалей;
 - регистрация и вход организаторов;
 - разработка API;

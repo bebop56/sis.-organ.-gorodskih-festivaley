@@ -1,6 +1,4 @@
-"""Представления главной страницы FestCity (ПР9: данные из ORM)."""
-from datetime import date
-
+"""Представления главной страницы FestCity (ПР9–ПР10: данные из ORM)."""
 from django.db.models import Count, Sum
 from django.db.models.functions import Coalesce
 from django.shortcuts import render
@@ -13,21 +11,19 @@ def index(request):
     """Главная страница: сводка по базе и ближайшие фестивали.
 
     Сводка считается агрегатными функциями ORM, а список ближайших
-    фестивалей – выборкой с фильтрацией по дате, сортировкой и срезом.
+    фестивалей – методом пользовательского менеджера upcoming(),
+    объединяющим фильтрацию по статусу и дате, сортировку и срез.
     """
     venues_stats = Venue.objects.aggregate(
         venues_count=Count("id"),
         capacity_total=Coalesce(Sum("capacity"), 0),
     )
-    festivals_stats = Festival.objects.filter(is_cancelled=False).aggregate(
+    festivals_stats = Festival.objects.active().aggregate(
         festivals=Count("id"),
         visitors=Coalesce(Sum("expected_visitors"), 0),
     )
     upcoming = (
-        Festival.objects.filter(
-            is_cancelled=False,
-            festival_date__gte=date.today(),
-        )
+        Festival.objects.upcoming()
         .select_related("venue")
         .order_by("festival_date")[:3]
     )

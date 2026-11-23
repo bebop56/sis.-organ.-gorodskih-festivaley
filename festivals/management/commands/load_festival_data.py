@@ -1,14 +1,15 @@
 """Перенос данных из базы ПР7 (data/festcity.sqlite) в базу Django ORM."""
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from festivals.models import Festival
+from festivals.models import Festival, FestivalStatus
 from organizers.models import Organizer
-from venues.models import Venue
+from venues.models import Venue, make_venue_slug
 
 SOURCE_DB = Path(settings.BASE_DIR) / "data" / "festcity.sqlite"
 
@@ -45,6 +46,9 @@ class Command(BaseCommand):
             Festival.objects.all().delete()
             Venue.objects.all().delete()
             Organizer.objects.all().delete()
+            # bulk_create() не вызывает Model.save(), поэтому slug и status
+            # заполняются явно: slug – из названия и ID, status – по дате
+            # и старому признаку is_cancelled из базы ПР7.
             Venue.objects.bulk_create(
                 [
                     Venue(
@@ -52,6 +56,7 @@ class Command(BaseCommand):
                         name=row["name"],
                         address=row["address"] or "",
                         capacity=row["capacity"],
+                        slug=make_venue_slug(row["name"], row["id"]),
                     )
                     for row in venues
                 ]
@@ -73,9 +78,11 @@ class Command(BaseCommand):
                         title=row["title"],
                         venue_id=row["venue_id"],
                         organizer_id=row["organizer_id"],
-                        festival_date=row["festival_date"],
+                        festival_date=self.parse_date(row["festival_date"]),
                         expected_visitors=row["expected_visitors"],
-                        is_cancelled=bool(row["is_cancelled"]),
+                        status=self.convert_status(
+                            row["is_cancelled"], row["festival_date"]
+                        ),
                     )
                     for row in festivals
                 ]
@@ -87,6 +94,20 @@ class Command(BaseCommand):
                 f"festivals: {Festival.objects.count()}"
             )
         )
+
+    @staticmethod
+    def parse_date(value):
+        """Привести дату из SQLite (строка ISO) к объекту date."""
+        if isinstance(value, date):
+            return value
+        return date.fromisoformat(value)
+
+    @classmethod
+    def convert_status(cls, is_cancelled, festival_date):
+        """Преобразовать флаг отмены ПР7 в значение FestivalStatus."""
+        if is_cancelled:
+            return FestivalStatus.CANCELLED
+        return Festival.status_for_date(cls.parse_date(festival_date))
 
     def read_source(self, source: Path):
         """Прочитать три таблицы базы ПР7 в режиме только для чтения."""

@@ -1,6 +1,11 @@
 """Корневая маршрутизация проекта FestCity."""
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
+
+admin.site.site_header = "FestCity — администрация"
+admin.site.site_title = "FestCity Admin"
+admin.site.index_title = "Управление данными фестивалей"
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -8,5 +13,8 @@ urlpatterns = [
     path("venues/", include("venues.urls")),
     path("festivals/", include("festivals.urls")),
 ]
+
+if settings.DEBUG:
+    urlpatterns += [path("__debug__/", include("debug_toolbar.urls"))]
 
 handler404 = "homepage.views.page_not_found"

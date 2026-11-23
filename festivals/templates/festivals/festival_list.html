@@ -40,7 +40,7 @@
 
     <ul class="list-group shadow-sm">
         {% for festival in festivals %}
-            <li class="list-group-item d-flex justify-content-between align-items-center{% if festival.is_cancelled %} festival-cancelled{% endif %}">
+            <li class="list-group-item d-flex justify-content-between align-items-center{% if festival.status == 'cancelled' %} festival-cancelled{% endif %}">
                 <span>
                     <a href="{% url 'festivals:detail' festival.id %}">{{ festival.title|default:"Без названия" }}</a><br>
                     <small class="text-muted">
