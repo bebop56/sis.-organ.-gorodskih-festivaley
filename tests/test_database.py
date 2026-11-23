@@ -1,4 +1,4 @@
-"""Тесты слоя базы данных SQLite (ПР7)."""
+﻿"""Тесты слоя базы данных SQLite (ПР7)."""
 import json
 import sqlite3
 
@@ -9,8 +9,8 @@ from db.import_json import DATA_DIR, import_all
 
 
 @pytest.fixture
-def conn(tmp_path):
-    db_path = tmp_path / "test.sqlite"
+def conn(tmp_dir):
+    db_path = tmp_dir / "test.sqlite"
     import_all(db_path)
     connection = get_connection(db_path)
     yield connection
@@ -46,8 +46,8 @@ def test_import_matches_json(conn):
     assert counts["festivals"] == json_count("festivals.json")
 
 
-def test_import_is_repeatable(tmp_path):
-    db_path = tmp_path / "twice.sqlite"
+def test_import_is_repeatable(tmp_dir):
+    db_path = tmp_dir / "twice.sqlite"
     import_all(db_path)
     import_all(db_path)
     connection = get_connection(db_path)

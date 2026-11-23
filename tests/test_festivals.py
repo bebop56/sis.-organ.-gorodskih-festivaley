@@ -1,4 +1,4 @@
-from datetime import date
+﻿from datetime import date
 
 from models.festivals import (
     cancel_festival,
@@ -67,8 +67,8 @@ def test_statistics_ignores_cancelled(venues, organizers):
     }
 
 
-def test_save_and_load_restores_links(tmp_path, venues, organizers):
-    path = str(tmp_path / "festivals.json")
+def test_save_and_load_restores_links(tmp_dir, venues, organizers):
+    path = str(tmp_dir / "festivals.json")
     festivals = []
     create_festival(festivals, "Еда", venues[0], DAY, organizers[1], 100)
     festivals[0].cancel()
@@ -80,7 +80,7 @@ def test_save_and_load_restores_links(tmp_path, venues, organizers):
     assert loaded[0].is_cancelled
 
 
-def test_load_handles_broken_file(tmp_path, venues, organizers):
-    path = tmp_path / "festivals.json"
+def test_load_handles_broken_file(tmp_dir, venues, organizers):
+    path = tmp_dir / "festivals.json"
     path.write_text("{broken json", encoding="utf-8")
     assert load_festivals(str(path), venues, organizers) == []

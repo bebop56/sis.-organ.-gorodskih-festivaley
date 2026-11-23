@@ -1,44 +1,40 @@
+"""Представления главной страницы FestCity (ПР9: данные из ORM)."""
 from datetime import date
 
+from django.db.models import Count, Sum
+from django.db.models.functions import Coalesce
 from django.shortcuts import render
 
-from db.database import fetch_all, fetch_one
+from festivals.models import Festival
+from venues.models import Venue
 
 
 def index(request):
-    """Главная страница: описание, сводка и ближайшие фестивали."""
-    venues_info = fetch_one(
-        """
-        SELECT
-            COUNT(*) AS venues_count,
-            SUM(capacity) AS capacity_total
-        FROM venues
-        """
+    """Главная страница: сводка по базе и ближайшие фестивали.
+
+    Сводка считается агрегатными функциями ORM, а список ближайших
+    фестивалей – выборкой с фильтрацией по дате, сортировкой и срезом.
+    """
+    venues_stats = Venue.objects.aggregate(
+        venues_count=Count("id"),
+        capacity_total=Coalesce(Sum("capacity"), 0),
     )
-    stats = fetch_one(
-        """
-        SELECT
-            COUNT(*) AS festivals,
-            COALESCE(SUM(expected_visitors), 0) AS visitors
-        FROM festivals
-        WHERE is_cancelled = 0
-        """
+    festivals_stats = Festival.objects.filter(is_cancelled=False).aggregate(
+        festivals=Count("id"),
+        visitors=Coalesce(Sum("expected_visitors"), 0),
     )
-    upcoming = fetch_all(
-        """
-        SELECT id, title, festival_date
-        FROM festivals
-        WHERE is_cancelled = 0
-          AND festival_date >= ?
-        ORDER BY festival_date
-        LIMIT ?
-        """,
-        [date.today().isoformat(), 3],
+    upcoming = (
+        Festival.objects.filter(
+            is_cancelled=False,
+            festival_date__gte=date.today(),
+        )
+        .select_related("venue")
+        .order_by("festival_date")[:3]
     )
     context = {
-        "venues_count": venues_info["venues_count"],
-        "capacity_total": venues_info["capacity_total"],
-        "stats": stats,
+        "venues_count": venues_stats["venues_count"],
+        "capacity_total": venues_stats["capacity_total"],
+        "stats": festivals_stats,
         "upcoming": upcoming,
     }
     return render(request, "homepage/index.html", context)

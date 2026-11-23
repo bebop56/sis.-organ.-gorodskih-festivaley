@@ -1,8 +1,12 @@
+"""Представления площадок FestCity (ПР9: данные получаются через ORM)."""
 from datetime import date
 
-from django.shortcuts import render
+from django.db.models import Count
+from django.shortcuts import get_object_or_404, render
 
-from db.database import fetch_all, fetch_one
+from festivals.models import Festival
+
+from .models import Venue
 
 
 def parse_positive_int(value):
@@ -15,110 +19,75 @@ def parse_positive_int(value):
 
 
 def venues(request):
-    """Список площадок; при ?min_capacity=N – только вмещающие N человек."""
+    """Список площадок; при ?min_capacity=N – только вмещающие N человек.
+
+    Используются выборка набора объектов, фильтрация по одному условию
+    и явная сортировка по двум полям.
+    """
     min_capacity = parse_positive_int(request.GET.get("min_capacity"))
-    if min_capacity is None:
-        venues_list = fetch_all(
-            """
-            SELECT id, name, address, capacity
-            FROM venues
-            ORDER BY capacity DESC
-            """
-        )
-    else:
-        venues_list = fetch_all(
-            """
-            SELECT id, name, address, capacity
-            FROM venues
-            WHERE capacity >= ?
-            ORDER BY capacity DESC
-            """,
-            [min_capacity],
-        )
+    venues_list = Venue.objects.all()
+    if min_capacity is not None:
+        venues_list = venues_list.filter(capacity__gte=min_capacity)
+    venues_list = venues_list.order_by("-capacity", "name")
     context = {
         "venues": venues_list,
         "min_capacity": min_capacity,
+        "venues_count": venues_list.count(),
     }
     return render(request, "venues/venue_list.html", context)
 
 
 def venue_detail(request, venue_id):
-    """Карточка площадки, её доступность сегодня и фестивали на ней."""
-    venue = fetch_one(
-        """
-        SELECT id, name, address, capacity
-        FROM venues
-        WHERE id = ?
-        """,
-        [venue_id],
+    """Карточка площадки, её доступность сегодня и фестивали на ней.
+
+    Площадка получается по идентификатору с обработкой отсутствия записи
+    (get_object_or_404), а связанные фестивали загружаются одним запросом
+    вместе с организаторами (select_related).
+    """
+    venue = get_object_or_404(
+        Venue.objects.annotate(festivals_count=Count("festivals")),
+        pk=venue_id,
     )
-    context = {"venue": venue}
-    if venue is not None:
-        busy_today = fetch_one(
-            """
-            SELECT COUNT(*) AS festivals_count
-            FROM festivals
-            WHERE venue_id = ?
-              AND festival_date = ?
-              AND is_cancelled = 0
-            """,
-            [venue_id, date.today().isoformat()],
-        )
-        context["available"] = busy_today["festivals_count"] == 0
-        context["festivals"] = fetch_all(
-            """
-            SELECT
-                festivals.id,
-                festivals.title,
-                festivals.festival_date,
-                festivals.is_cancelled,
-                organizers.name AS organizer_name
-            FROM festivals
-            JOIN organizers
-                ON festivals.organizer_id = organizers.id
-            WHERE festivals.venue_id = ?
-            ORDER BY festivals.festival_date
-            """,
-            [venue_id],
-        )
-    return render(
-        request,
-        "venues/venue_detail.html",
-        context,
-        status=404 if venue is None else 200,
+    festivals_list = venue.festivals.select_related("organizer").order_by(
+        "festival_date"
     )
+    busy_today = venue.festivals.filter(
+        festival_date=date.today(),
+        is_cancelled=False,
+    ).exists()
+    context = {
+        "venue": venue,
+        "festivals": festivals_list,
+        "available": not busy_today,
+    }
+    return render(request, "venues/venue_detail.html", context)
 
 
 def available_venues(request):
-    """Поиск площадок, свободных на дату и вмещающих нужное число гостей."""
+    """Поиск площадок, свободных на дату и вмещающих нужное число гостей.
+
+    Занятость определяется через исключение связанных записей: площадка
+    отбрасывается, только если на выбранную дату у неё есть активный
+    (не отменённый) фестиваль.
+    """
     festival_date = request.GET.get("date", "")
     visitors = parse_positive_int(request.GET.get("visitors")) or 1
     error = None
-    venues_list = []
+    venues_list = Venue.objects.none()
     if festival_date:
         try:
             date.fromisoformat(festival_date)
         except ValueError:
             error = "Укажите дату в формате ГГГГ-ММ-ДД."
         else:
-            venues_list = fetch_all(
-                """
-                SELECT
-                    venues.id,
-                    venues.name,
-                    venues.address,
-                    venues.capacity
-                FROM venues
-                WHERE venues.capacity >= ?
-                  AND venues.id NOT IN (
-                      SELECT festivals.venue_id
-                      FROM festivals
-                      WHERE festivals.festival_date = ?
-                        AND festivals.is_cancelled = 0
-                  )
-                ORDER BY venues.capacity DESC
-                """,
-                [visitors, festival_date],
+            busy_venues = Festival.objects.filter(
+                festival_date=festival_date,
+                is_cancelled=False,
+            ).values("venue_id")
+            venues_list = (
+                Venue.objects.filter(capacity__gte=visitors)
+                .exclude(pk__in=busy_venues)
+                .order_by("-capacity", "name")
             )
     context = {
         "festival_date": festival_date,

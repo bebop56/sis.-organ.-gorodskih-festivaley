@@ -23,14 +23,14 @@
             </div>
         </div>
 
-        <h2 class="h5">Фестивали на площадке ({{ festivals|length }})</h2>
+        <h2 class="h5">Фестивали на площадке ({{ venue.festivals_count }})</h2>
         <ul class="list-group">
             {% for festival in festivals %}
                 <li class="list-group-item d-flex justify-content-between{% if festival.is_cancelled %} festival-cancelled{% endif %}">
                     <span>
                         <a href="{% url 'festivals:detail' festival.id %}">{{ festival.title }}</a>
                         – {{ festival.festival_date|date:"d.m.Y" }}
-                        <small class="text-muted">(орг. {{ festival.organizer_name }})</small>
+                        <small class="text-muted">(орг. {{ festival.organizer.name }})</small>
                     </span>
                     {% include "festivals/includes/festival_status.html" %}
                 </li>

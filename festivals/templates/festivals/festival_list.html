@@ -3,16 +3,40 @@
 {% block title %}Фестивали – FestCity{% endblock %}
 
 {% block content %}
-    <div class="d-flex justify-content-between align-items-center mb-2">
-        <h1>Фестивали</h1>
-        <div class="btn-group">
-            <a href="{% url 'festivals:list' %}"
-               class="btn btn-outline-dark{% if not only_active %} active{% endif %}">Все</a>
-            <a href="{% url 'festivals:list' %}?status=active"
-               class="btn btn-outline-dark{% if only_active %} active{% endif %}">Только активные</a>
+    <h1 class="mb-3">Фестивали</h1>
+
+    <form method="get" class="row g-2 align-items-end mb-3">
+        <div class="col-md-4">
+            <label for="q" class="form-label">Поиск</label>
+            <input type="search" id="q" name="q" class="form-control"
+                   value="{{ query }}" placeholder="название, площадка, организатор">
         </div>
-    </div>
-    <p class="text-muted">Найдено фестивалей: {{ festivals|length }}</p>
+        <div class="col-md-3">
+            <label for="status" class="form-label">Статус</label>
+            <select id="status" name="status" class="form-select">
+                <option value="">Все фестивали</option>
+                <option value="active"{% if only_active %} selected{% endif %}>Только активные</option>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label for="sort" class="form-label">Сортировка</label>
+            <select id="sort" name="sort" class="form-select">
+                {% for value, label in sort_options %}
+                    <option value="{{ value }}"{% if value == sort %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-auto">
+            <button type="submit" class="btn btn-primary">Показать</button>
+            <a href="{% url 'festivals:list' %}" class="btn btn-link">Сбросить</a>
+        </div>
+    </form>
+
+    <p class="text-muted">
+        Найдено фестивалей: {{ total }}
+        {% if only_active %}(только активные){% endif %}
+        {% if query %}по запросу «{{ query }}»{% endif %}
+    </p>
 
     <ul class="list-group shadow-sm">
         {% for festival in festivals %}
@@ -20,8 +44,8 @@
                 <span>
                     <a href="{% url 'festivals:detail' festival.id %}">{{ festival.title|default:"Без названия" }}</a><br>
                     <small class="text-muted">
-                        {{ festival.venue_name }}, {{ festival.festival_date|date:"d.m.Y" }},
-                        орг. {{ festival.organizer_name }}
+                        {{ festival.venue.name }}, {{ festival.festival_date|date:"d.m.Y" }},
+                        орг. {{ festival.organizer.name }}
                     </small>
                 </span>
                 {% include "festivals/includes/festival_status.html" %}
@@ -30,4 +54,30 @@
             <li class="list-group-item">Фестивали не найдены.</li>
         {% endfor %}
     </ul>
+
+    {% if is_paginated %}
+        <nav class="mt-3" aria-label="Страницы списка фестивалей">
+            <ul class="pagination">
+                <li class="page-item{% if not page_obj.has_previous %} disabled{% endif %}">
+                    {% if page_obj.has_previous %}
+                        <a class="page-link" href="{% querystring page=page_obj.previous_page_number %}">← Назад</a>
+                    {% else %}
+                        <span class="page-link">← Назад</span>
+                    {% endif %}
+                </li>
+                <li class="page-item disabled">
+                    <span class="page-link">
+                        Страница {{ page_obj.number }} из {{ paginator.num_pages }}
+                    </span>
+                </li>
+                <li class="page-item{% if not page_obj.has_next %} disabled{% endif %}">
+                    {% if page_obj.has_next %}
+                        <a class="page-link" href="{% querystring page=page_obj.next_page_number %}">Вперёд →</a>
+                    {% else %}
+                        <span class="page-link">Вперёд →</span>
+                    {% endif %}
+                </li>
+            </ul>
+        </nav>
+    {% endif %}
 {% endblock %}

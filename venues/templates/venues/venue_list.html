@@ -25,7 +25,7 @@
     </form>
 
     <p class="text-muted">
-        Найдено площадок: {{ venues|length }}{% if min_capacity %} (от {{ min_capacity }} чел.){% endif %}
+        Найдено площадок: {{ venues_count }}{% if min_capacity %} (от {{ min_capacity }} чел.){% endif %}
     </p>
 
     {% for venue in venues %}
