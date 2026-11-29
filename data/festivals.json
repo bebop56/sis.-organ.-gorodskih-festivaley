@@ -79,5 +79,23 @@
         "organizer_id": 2,
         "expected_visitors": 1450,
         "is_cancelled": false
+    },
+    {
+        "id": 10,
+        "title": "Фестиваль уличной музыки",
+        "venue_id": 1,
+        "festival_date": "2026-12-06",
+        "organizer_id": 3,
+        "expected_visitors": 4200,
+        "is_cancelled": false
+    },
+    {
+        "id": 11,
+        "title": "Фестиваль зимних ремёсел",
+        "venue_id": 2,
+        "festival_date": "2027-02-14",
+        "organizer_id": 3,
+        "expected_visitors": 950,
+        "is_cancelled": false
     }
 ]
