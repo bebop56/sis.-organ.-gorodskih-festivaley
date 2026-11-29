@@ -79,7 +79,7 @@ Pillow (для `ImageField` и загрузки фотографий), pytest и
 python -m db.import_json
 ```
 
-Ожидаемый вывод: `venues: 4`, `organizers: 3`, `festivals: 7`.
+Ожидаемый вывод: `venues: 4`, `organizers: 3`, `festivals: 9`.
 
 Теперь создайте базу Django и перенесите данные:
 
@@ -93,7 +93,7 @@ python manage.py check
 `load_festival_data` читает `data/festcity.sqlite` в режиме «только чтение»
 и записывает данные в `db.sqlite3` через ORM. Команду можно повторять:
 она очищает целевые таблицы и заполняет их заново, дубликатов не будет.
-Ожидаемый вывод: `venues: 4, organizers: 3, festivals: 7`.
+Ожидаемый вывод: `venues: 4, organizers: 3, festivals: 9`.
 
 `makemigrations --check --dry-run` должен напечатать `No changes detected`,
 а `check` — `System check identified no issues (0 silenced).`
