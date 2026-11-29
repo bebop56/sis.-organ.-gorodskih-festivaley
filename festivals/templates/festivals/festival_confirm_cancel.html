@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block title %}Отмена фестиваля – FestCity{% endblock %}
+
+{% block content %}
+    <h1 class="mb-4">Подтверждение отмены</h1>
+
+    <div class="card border-danger shadow-sm">
+        <div class="card-body">
+            <p>
+                Отменить фестиваль «{{ festival.title }}»
+                от {{ festival.festival_date|date:"d.m.Y" }}?
+            </p>
+            <p class="text-muted">
+                Запись останется в базе, но площадка на эту дату станет свободной.
+            </p>
+
+            <form method="post">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-danger">Отменить фестиваль</button>
+                <a href="{% url 'festivals:detail' festival.id %}" class="btn btn-outline-secondary">
+                    Вернуться
+                </a>
+            </form>
+        </div>
+    </div>
+{% endblock %}

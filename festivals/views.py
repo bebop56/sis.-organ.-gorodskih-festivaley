@@ -1,27 +1,26 @@
-"""Представления фестивалей FestCity (ПР9–ПР10: данные через ORM)."""
+"""Представления фестивалей FestCity (ПР9–ПР11: ORM и формы)."""
 from datetime import date
 
+from django.contrib import messages
 from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
 from django.db.models import Avg, CharField, Count, F, Func, Max, Min, Q, Sum
 from django.db.models.functions import Coalesce, TruncMonth
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 
 from organizers.models import Organizer
 from venues.models import Venue
 
+from .forms import (
+    DEFAULT_SORT,
+    SORT_OPTIONS,
+    FestivalFilterForm,
+    FestivalForm,
+)
 from .models import ACTIVE_STATUSES, Festival, FestivalStatus
 
 PAGE_SIZE = 3
-
-# Допустимые варианты сортировки: параметр запроса → поля модели.
-SORT_OPTIONS = {
-    "date": ("По дате", ("festival_date", "title")),
-    "date_desc": ("Сначала поздние", ("-festival_date", "title")),
-    "title": ("По названию", ("title",)),
-    "venue": ("По площадке", ("venue__name", "festival_date")),
-    "visitors": ("По числу посетителей", ("-expected_visitors", "title")),
-}
-DEFAULT_SORT = "date"
 
 # Условие активного фестиваля для статистики по связанным моделям:
 # менеджер active() нельзя вызвать внутри annotate(), поэтому условие
@@ -39,16 +38,25 @@ def _lower(field_name):
 
 
 def _festivals_queryset(request):
-    """Собрать выборку фестивалей с учётом параметров запроса.
+    """Собрать выборку через форму фильтрации и сохранить параметры.
 
-    Параметры status, q, venue и sort проверяются: в фильтрацию и в
-    сортировку попадают только заранее определённые значения.
+    Django проверяет GET-параметры: `venue` превращается в объект Venue,
+    `sort` принимает только заранее определённые значения. Некорректные
+    значения дают ошибку формы и не попадают в ORM-запрос.
     """
-    only_active = request.GET.get("status") == "active"
-    query = request.GET.get("q", "").strip()
-    venue_id = request.GET.get("venue", "")
-    sort = request.GET.get("sort", DEFAULT_SORT)
-    if sort not in SORT_OPTIONS:
+    form = FestivalFilterForm(request.GET or None)
+    venue = None
+    if form.is_bound and form.is_valid():
+        data = form.cleaned_data
+        only_active = data["status"] == "active"
+        query = data["q"].strip()
+        venue = data["venue"]
+        venue_id = venue.pk if venue else ""
+        sort = data["sort"] or DEFAULT_SORT
+    else:
+        only_active = False
+        query = ""
+        venue_id = ""
         sort = DEFAULT_SORT
 
     festivals_list = Festival.objects.select_related("venue", "organizer")
@@ -64,20 +72,26 @@ def _festivals_queryset(request):
             | Q(venue_name_lower__contains=query.lower())
             | Q(organizer_name_lower__contains=query.lower())
         )
-    if venue_id.isdigit():
-        festivals_list = festivals_list.filter(venue_id=int(venue_id))
+    if venue is not None:
+        festivals_list = festivals_list.filter(venue=venue)
     festivals_list = festivals_list.order_by(*SORT_OPTIONS[sort][1])
-    return festivals_list, only_active, query, venue_id, sort
+    return festivals_list, form, only_active, query, venue_id, sort
 
 
 def festivals(request):
-    """Список фестивалей с поиском, фильтрами, сортировкой и пагинацией."""
-    festivals_list, only_active, query, venue_id, sort = _festivals_queryset(
-        request
+    """Список фестивалей с формой фильтрации и пагинацией."""
+    festivals_list, form, only_active, query, venue_id, sort = (
+        _festivals_queryset(request)
     )
     paginator = Paginator(festivals_list, PAGE_SIZE)
     page_obj = paginator.get_page(request.GET.get("page"))
+    # Общее сообщение дополняет ошибки конкретных полей формы.
+    error = None
+    if form.is_bound and not form.is_valid():
+        error = "Проверьте введённые значения фильтров."
     context = {
+        "form": form,
+        "error": error,
         "page_obj": page_obj,
         "paginator": paginator,
         "is_paginated": page_obj.has_other_pages(),
@@ -90,7 +104,6 @@ def festivals(request):
         "sort_options": [
             (value, label) for value, (label, _) in SORT_OPTIONS.items()
         ],
-        "venues": Venue.objects.order_by("name"),
     }
     return render(request, "festivals/festival_list.html", context)
 
@@ -110,6 +123,84 @@ def festival_detail(request, festival_id):
         "days_left": festival.days_left(),
     }
     return render(request, "festivals/festival_detail.html", context)
+
+
+def _save_festival_form(form, festival=None):
+    """Проверить занятость площадки и сохранить проверенную форму.
+
+    Занятость определяется пользовательским менеджером active(): отменённые
+    и завершённые фестивали площадку не блокируют. При редактировании
+    проверяемый объект исключается из поиска, чтобы фестиваль не конфликтовал
+    сам с собой. Ограничение базы данных остаётся последней защитой.
+    """
+    venue = form.cleaned_data["venue"]
+    festival_date = form.cleaned_data["festival_date"]
+    busy = Festival.objects.active().for_date(festival_date).filter(
+        venue=venue
+    )
+    if festival is not None:
+        busy = busy.exclude(pk=festival.pk)
+    if busy.exists():
+        form.add_error(
+            None, "Выбранная площадка уже занята в этот день."
+        )
+        return None
+    try:
+        with transaction.atomic():
+            return form.save()
+    except IntegrityError:
+        form.add_error(
+            None, "Выбранная площадка уже занята в этот день."
+        )
+        return None
+
+
+def festival_create(request):
+    """Создать фестиваль через ModelForm (GET — форма, POST — запись)."""
+    if request.method == "POST":
+        form = FestivalForm(request.POST)
+        if form.is_valid():
+            festival = _save_festival_form(form)
+            if festival is not None:
+                messages.success(
+                    request, f"Фестиваль «{festival.title}» создан."
+                )
+                return redirect(festival.get_absolute_url())
+    else:
+        form = FestivalForm(initial={"festival_date": timezone.localdate()})
+    context = {"form": form, "festival": None, "action": "create"}
+    return render(request, "festivals/festival_form.html", context)
+
+
+def festival_update(request, festival_id):
+    """Редактировать существующий фестиваль через instance в ModelForm."""
+    festival = get_object_or_404(Festival, pk=festival_id)
+    if request.method == "POST":
+        form = FestivalForm(request.POST, instance=festival)
+        if form.is_valid():
+            saved = _save_festival_form(form, festival)
+            if saved is not None:
+                messages.success(
+                    request, f"Фестиваль «{saved.title}» обновлён."
+                )
+                return redirect(saved.get_absolute_url())
+    else:
+        form = FestivalForm(instance=festival)
+    context = {"form": form, "festival": festival, "action": "edit"}
+    return render(request, "festivals/festival_form.html", context)
+
+
+def festival_cancel(request, festival_id):
+    """Отменить фестиваль после подтверждения (только POST меняет данные)."""
+    festival = get_object_or_404(Festival, pk=festival_id)
+    if request.method == "POST":
+        festival.cancel()
+        messages.success(
+            request, f"Фестиваль «{festival.title}» отменён."
+        )
+        return redirect(festival.get_absolute_url())
+    context = {"festival": festival}
+    return render(request, "festivals/festival_confirm_cancel.html", context)
 
 
 def statistics(request):

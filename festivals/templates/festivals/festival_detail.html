@@ -9,6 +9,11 @@
         <div class="card shadow-sm">
             <div class="card-body">
                 <h1 class="card-title h3">{{ festival.title }}</h1>
+                {% if festival.venue.image %}
+                    <img src="{{ festival.venue.image.url }}"
+                         alt="{{ festival.venue.name }}"
+                         class="img-fluid rounded mb-3 festival-image">
+                {% endif %}
                 <p class="card-text">
                     <strong>Площадка:</strong>
                     <a href="{{ festival.venue.get_absolute_url }}">{{ festival.venue.name }}</a>
@@ -35,6 +40,14 @@
                     {% include "festivals/includes/festival_status.html" %}
                 </p>
             </div>
+        </div>
+        <div class="mt-3 d-flex gap-2">
+            <a href="{% url 'festivals:update' festival.id %}"
+               class="btn btn-primary">Изменить</a>
+            {% if festival.status != 'cancelled' %}
+                <a href="{% url 'festivals:cancel' festival.id %}"
+                   class="btn btn-outline-danger">Отменить</a>
+            {% endif %}
         </div>
     {% else %}
         <h1 class="text-danger">Фестиваль не найден</h1>

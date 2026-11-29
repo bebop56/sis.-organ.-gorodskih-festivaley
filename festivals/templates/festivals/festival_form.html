@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}
+    {% if action == "create" %}Создание фестиваля{% else %}Редактирование фестиваля{% endif %} – FestCity
+{% endblock %}
+
+{% block content %}
+    <h1 class="mb-4">
+        {% if action == "create" %}Новый фестиваль{% else %}Редактирование фестиваля{% endif %}
+    </h1>
+
+    <div class="card shadow-sm">
+        <div class="card-body">
+            {# POST меняет данные, поэтому форма обязательно содержит CSRF-токен. #}
+            <form method="post" class="needs-validation">
+                {% csrf_token %}
+
+                {# Общие ошибки (например, занятость площадки). #}
+                {{ form.non_field_errors }}
+
+                {% for field in form %}
+                    <div class="mb-3">
+                        {{ field.label_tag }}
+                        {{ field }}
+                        {% if field.help_text %}
+                            <div class="form-text">{{ field.help_text }}</div>
+                        {% endif %}
+                        {% for error in field.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                {% endfor %}
+
+                <button type="submit" class="btn btn-primary">
+                    {% if action == "create" %}Создать фестиваль{% else %}Сохранить изменения{% endif %}
+                </button>
+                {% if festival %}
+                    <a href="{% url 'festivals:detail' festival.id %}" class="btn btn-outline-secondary">
+                        Отмена
+                    </a>
+                {% else %}
+                    <a href="{% url 'festivals:list' %}" class="btn btn-outline-secondary">
+                        Отмена
+                    </a>
+                {% endif %}
+            </form>
+        </div>
+    </div>
+{% endblock %}

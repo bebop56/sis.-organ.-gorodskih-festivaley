@@ -43,6 +43,13 @@ class Venue(models.Model):
         editable=False,
         help_text="Формируется автоматически из названия и ID.",
     )
+    image = models.ImageField(
+        "изображение",
+        upload_to="venues/",
+        blank=True,
+        null=True,
+        help_text="Фотография площадки для карточки (необязательна).",
+    )
 
     class Meta:
         verbose_name = "площадка"

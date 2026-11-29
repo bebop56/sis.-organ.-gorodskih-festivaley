@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}Редактирование площадки – FestCity{% endblock %}
+
+{% block content %}
+    <h1 class="mb-4">Редактирование площадки «{{ venue.name }}»</h1>
+
+    <div class="card shadow-sm">
+        <div class="card-body">
+            {# multipart/form-data необходим для передачи файла через request.FILES. #}
+            <form method="post" enctype="multipart/form-data">
+                {% csrf_token %}
+                {{ form.non_field_errors }}
+
+                {% for field in form %}
+                    <div class="mb-3">
+                        {{ field.label_tag }}
+                        {{ field }}
+                        {% if field.help_text %}
+                            <div class="form-text">{{ field.help_text }}</div>
+                        {% endif %}
+                        {% for error in field.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                {% endfor %}
+
+                <button type="submit" class="btn btn-primary">Сохранить</button>
+                <a href="{{ venue.get_absolute_url }}" class="btn btn-outline-secondary">
+                    Отмена
+                </a>
+            </form>
+        </div>
+    </div>
+{% endblock %}

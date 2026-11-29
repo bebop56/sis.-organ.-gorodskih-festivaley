@@ -3,29 +3,29 @@
 {% block title %}Фестивали – FestCity{% endblock %}
 
 {% block content %}
-    <h1 class="mb-3">Фестивали</h1>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="mb-0">Фестивали</h1>
+        <a href="{% url 'festivals:create' %}" class="btn btn-primary">
+            + Создать фестиваль
+        </a>
+    </div>
 
+    {# Фильтрация построена на FestivalFilterForm: поля, подписи и ошибки #}
+    {# формируются Django, значения сохраняются при повторной отрисовке. #}
+    {% if error %}
+        <div class="alert alert-danger" role="alert">{{ error }}</div>
+    {% endif %}
     <form method="get" class="row g-2 align-items-end mb-3">
-        <div class="col-md-4">
-            <label for="q" class="form-label">Поиск</label>
-            <input type="search" id="q" name="q" class="form-control"
-                   value="{{ query }}" placeholder="название, площадка, организатор">
-        </div>
-        <div class="col-md-3">
-            <label for="status" class="form-label">Статус</label>
-            <select id="status" name="status" class="form-select">
-                <option value="">Все фестивали</option>
-                <option value="active"{% if only_active %} selected{% endif %}>Только активные</option>
-            </select>
-        </div>
-        <div class="col-md-3">
-            <label for="sort" class="form-label">Сортировка</label>
-            <select id="sort" name="sort" class="form-select">
-                {% for value, label in sort_options %}
-                    <option value="{{ value }}"{% if value == sort %} selected{% endif %}>{{ label }}</option>
+        {{ form.non_field_errors }}
+        {% for field in form %}
+            <div class="col-md-3">
+                {{ field.label_tag }}
+                {{ field }}
+                {% for error in field.errors %}
+                    <div class="text-danger small">{{ error }}</div>
                 {% endfor %}
-            </select>
-        </div>
+            </div>
+        {% endfor %}
         <div class="col-md-auto">
             <button type="submit" class="btn btn-primary">Показать</button>
             <a href="{% url 'festivals:list' %}" class="btn btn-link">Сбросить</a>
@@ -48,7 +48,15 @@
                         орг. {{ festival.organizer.name }}
                     </small>
                 </span>
-                {% include "festivals/includes/festival_status.html" %}
+                <div class="d-flex align-items-center gap-2">
+                    {% include "festivals/includes/festival_status.html" %}
+                    <a href="{% url 'festivals:update' festival.id %}"
+                       class="btn btn-sm btn-outline-secondary">Изменить</a>
+                    {% if festival.status != 'cancelled' %}
+                        <a href="{% url 'festivals:cancel' festival.id %}"
+                           class="btn btn-sm btn-outline-danger">Отменить</a>
+                    {% endif %}
+                </div>
             </li>
         {% empty %}
             <li class="list-group-item">Фестивали не найдены.</li>

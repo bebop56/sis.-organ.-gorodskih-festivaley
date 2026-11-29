@@ -9,6 +9,12 @@
         <div class="card shadow-sm mb-4">
             <div class="card-body">
                 <h1 class="card-title h3">{{ venue.name }}</h1>
+                {% if venue.image %}
+                    <img src="{{ venue.image.url }}" alt="{{ venue.name }}"
+                         class="img-fluid rounded mb-3 festival-image">
+                {% else %}
+                    <p class="text-muted">Изображение не загружено.</p>
+                {% endif %}
                 <p class="card-text"><strong>URL:</strong> /venues/{{ venue.slug }}/</p>
                 <p class="card-text"><strong>Адрес:</strong> {{ venue.address }}</p>
                 <p class="card-text"><strong>Вместимость:</strong> {{ venue.capacity }} чел.</p>
@@ -38,6 +44,11 @@
                 <li class="list-group-item">Фестивалей пока нет.</li>
             {% endfor %}
         </ul>
+
+        <a href="{% url 'venues:update' venue.slug %}"
+           class="btn btn-primary mt-3">
+            Редактировать площадку и загрузить фото
+        </a>
     {% else %}
         <h1 class="text-danger">Площадка не найдена</h1>
         <p>Площадка с указанным идентификатором отсутствует.</p>

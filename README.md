@@ -68,7 +68,7 @@ python -m django --version
 > `venv\Scripts\python.exe ...` перед каждой командой.
 
 Устанавливаются: Django 5.2, django-debug-toolbar, Unidecode (для `slug`),
-pytest и flake8.
+Pillow (для `ImageField` и загрузки фотографий), pytest и flake8.
 
 ### 4. Подготовьте базу данных
 
@@ -127,7 +127,14 @@ python manage.py runserver 127.0.0.1:8000
 | `/festivals/` | список: поиск, фильтры, сортировка, пагинация |
 | `/festivals/?status=active&q=джаз&sort=visitors` | пример поиска с фильтром |
 | `/festivals/statistics/` | статистика по фестивалям и площадкам |
+| `/festivals/create/` | создание фестиваля через форму |
+| `/festivals/<id>/edit/` | редактирование фестиваля |
+| `/festivals/<id>/cancel/` | подтверждение отмены (изменения — только POST) |
+| `/venues/<slug>/edit/` | редактирование площадки и загрузка фотографии |
 | `/admin/` | административная панель (логин из шага 5) |
+
+Загруженные изображения сохраняются в `media/venues/` и отдаются Django
+только при `DEBUG = True`; каталог `media/` в Git не попадает.
 
 На страницах сайта справа появляется зелёный маркер **Django Debug
 Toolbar**. Нажмите на него и выберите панель SQL, чтобы увидеть запросы
@@ -154,13 +161,13 @@ venv\Scripts\python.exe manage.py runserver
 
 ```powershell
 pytest -v                              # 24 теста консольного слоя
-python manage.py test                  # 59 тестов Django
+python manage.py test                  # 79 тестов Django, включая формы ПР11
 python manage.py check
 python manage.py makemigrations --check --dry-run
 flake8 . --extend-exclude=venv
 ```
 
-Ожидаемо: `24 passed`, `Ran 59 tests ... OK`, `No changes detected`,
+Ожидаемо: `24 passed`, `Ran 79 tests ... OK`, `No changes detected`,
 замечаний flake8 нет.
 
 ### 9. Консольная версия (по желанию)
@@ -207,20 +214,26 @@ sis.-organ.-gorodskih-festivaley/   ← корень клона: все кома
 ├── storage.py, utils.py   – JSON-хранилище и ввод данных
 ├── festcity/              – settings.py, urls.py, context_processors.py
 ├── homepage/              – главная страница, 404, статические файлы
-├── venues/                – площадки: модель, slug, admin, страницы
+├── venues/                – площадки: модель, slug, admin, страницы, форма фото
+│   ├── forms.py           – VenueForm с ImageField
+│   └── test_forms.py      – тесты загрузки изображения
 ├── organizers/            – организаторы: модель, admin, тесты
-├── festivals/             – фестивали: модель, менеджер, admin, страницы
+├── festivals/             – фестивали: модель, менеджер, admin, страницы, формы
+│   ├── forms.py           – FestivalFilterForm и FestivalForm
+│   ├── test_forms.py      – тесты форм, POST-сценариев и валидации
 │   └── management/commands/load_festival_data.py
 ├── models/                – классы предметной области консольной версии
 ├── db/, sql/              – слой SQLite ПР7 (схема и 16 запросов)
 ├── data/                  – JSON и база ПР7 (источник для переноса)
+├── media/                 – загруженные изображения площадок (не в Git)
 ├── templates/             – базовый шаблон и меню
 └── tests/                 – тесты pytest консольного слоя
 ```
 
-Отчётные материалы ПР10 (скриншоты, `sql_analysis_pr10.txt` и файл
-`Отчет_ПР10_Ильин.docx`) хранятся в исходной учебной папке `reports\`
-рядом с локальным репозиторием, **вне** Git, и в GitHub не загружаются.
+Отчётные материалы ПР10–ПР11 (скриншоты, `sql_analysis_pr10.txt`,
+`Отчет_ПР10_Ильин.docx`, `Отчет_ПР11_Ильин.docx`) хранятся в исходной
+учебной папке `reports\` рядом с локальным репозиторием, **вне** Git,
+и в GitHub не загружаются.
 
 ---
 
@@ -279,6 +292,23 @@ Slug площадки строится как `slugify(unidecode(name)) + "-" + 
 Админка не заменяет бизнес-логику: проверка доступности площадки
 реализована в ORM-менеджере и ограничении базы данных.
 
+### Django Forms (ПР11)
+
+- `FestivalFilterForm(forms.Form)` обрабатывает GET-параметры `q`, `status`,
+  `venue`, `sort`: значения попадают в ORM только после `is_valid()` через
+  `cleaned_data`; некорректные параметры дают ошибки полей и общее сообщение;
+- `FestivalForm(forms.ModelForm)` создаёт и редактирует фестиваль;
+  `labels`, `help_texts` и `widgets` задают русскоязычный интерфейс;
+  `clean_festival_date()` запрещает прошедшие даты, `clean()` сравнивает
+  ожидаемое число посетителей с вместимостью площадки;
+- занятость площадки проверяется через `Festival.objects.active().for_date()`
+  с исключением редактируемой записи; дополнительно работает ограничение БД;
+- все формы изменения данных передают `{% csrf_token %}`; отмена делает
+  POST-запрос и меняет `status` на `cancelled`, GET показывает подтверждение;
+- `VenueForm` загружает фотографию площадки через `request.FILES` и
+  `enctype="multipart/form-data"`; поле `ImageField` появилось в `Venue`,
+  добавлены `MEDIA_URL`, `MEDIA_ROOT` и раздача медиа при `DEBUG = True`.
+
 ### Предыдущие этапы
 
 - ПР1–ПР3 — консольная версия, классы `Entity`/`Venue`/`Organizer`/
@@ -287,7 +317,8 @@ Slug площадки строится как `slugify(unidecode(name)) + "-" + 
 - ПР7 — база `data/festcity.sqlite`, SQL-запросы, поиск и статистика;
 - ПР9 — переход на Django ORM, миграции, перенос данных;
 - ПР10 — Admin, статусы, менеджер, slug, контекстный процессор, DDT,
-  оптимизация SQL.
+  оптимизация SQL;
+- ПР11 — Django Forms: GET-фильтрация, ModelForm, валидация, отмена
+  через POST и загрузка изображений.
 
-В планах: формы планирования и отмены фестивалей, регистрация
-организаторов, API, контейнеризация и CI/CD.
+В планах: регистрация организаторов, API, контейнеризация и CI/CD.

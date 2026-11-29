@@ -1,11 +1,13 @@
-"""Представления площадок FestCity (ПР9–ПР10: данные получаются через ORM)."""
+"""Представления площадок FestCity (ПР9–ПР11: ORM, формы и медиафайлы)."""
 from datetime import date
 
+from django.contrib import messages
 from django.db.models import Count
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 
 from festivals.models import Festival
 
+from .forms import VenueForm
 from .models import Venue
 
 
@@ -61,6 +63,24 @@ def venue_detail(request, slug):
         "available": not busy_today,
     }
     return render(request, "venues/venue_detail.html", context)
+
+
+def venue_update(request, slug):
+    """Изменить площадку и загрузить её изображение через ModelForm."""
+    venue = get_object_or_404(Venue, slug=slug)
+    if request.method == "POST":
+        # Файл передаётся отдельно от обычных полей — через request.FILES.
+        form = VenueForm(request.POST, request.FILES, instance=venue)
+        if form.is_valid():
+            form.save()
+            messages.success(
+                request, f"Площадка «{venue.name}» обновлена."
+            )
+            return redirect(venue.get_absolute_url())
+    else:
+        form = VenueForm(instance=venue)
+    context = {"form": form, "venue": venue}
+    return render(request, "venues/venue_form.html", context)
 
 
 def available_venues(request):
