@@ -1,13 +1,13 @@
-"""Представления фестивалей FestCity (ПР9–ПР11: ORM и формы)."""
+﻿"""Представления фестивалей FestCity (ПР9–ПР13: ORM, формы, CBV)."""
 from datetime import date
 
 from django.contrib import messages
-from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Avg, CharField, Count, F, Func, Max, Min, Q, Sum
 from django.db.models.functions import Coalesce, TruncMonth
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
 from organizers.models import Organizer
 from venues.models import Venue
@@ -22,14 +22,14 @@ from .models import ACTIVE_STATUSES, Festival, FestivalStatus
 
 PAGE_SIZE = 3
 
-# Условие активного фестиваля для статистики по связанным моделям:
-# менеджер active() нельзя вызвать внутри annotate(), поэтому условие
-# выражено через Q и те же значения ACTIVE_STATUSES.
+# Фильтр активных фестивалей для статистики по связанным моделям:
+# метод active() нельзя вызвать внутри annotate(), поэтому условие
+# вынесено в общий Q на базе той же константы ACTIVE_STATUSES.
 ACTIVE_FESTIVAL_Q = Q(festivals__status__in=ACTIVE_STATUSES)
 
 
 def _lower(field_name):
-    """ORM-выражение «нижний регистр» с поддержкой кириллицы."""
+    """ORM-выражение нижнего регистра в кодировке Unicode."""
     return Func(
         F(field_name),
         function="unicode_lower",
@@ -38,11 +38,11 @@ def _lower(field_name):
 
 
 def _festivals_queryset(request):
-    """Собрать выборку через форму фильтрации и сохранить параметры.
+    """Собрать выборку через формы фильтрации и нормализацию параметров.
 
-    Django проверяет GET-параметры: `venue` превращается в объект Venue,
-    `sort` принимает только заранее определённые значения. Некорректные
-    значения дают ошибку формы и не попадают в ORM-запрос.
+    Django проверяет GET-параметры: `venue` принимает в объект Venue,
+    `sort` принимает только допустимые варианты сортировки. Некорректный
+    параметр даёт ошибку формы и не попадает в ORM-запрос.
     """
     form = FestivalFilterForm(request.GET or None)
     venue = None
@@ -78,60 +78,93 @@ def _festivals_queryset(request):
     return festivals_list, form, only_active, query, venue_id, sort
 
 
-def festivals(request):
-    """Список фестивалей с формой фильтрации и пагинацией."""
-    festivals_list, form, only_active, query, venue_id, sort = (
-        _festivals_queryset(request)
-    )
-    paginator = Paginator(festivals_list, PAGE_SIZE)
-    page_obj = paginator.get_page(request.GET.get("page"))
-    # Общее сообщение дополняет ошибки конкретных полей формы.
-    error = None
-    if form.is_bound and not form.is_valid():
-        error = "Проверьте введённые значения фильтров."
-    context = {
-        "form": form,
-        "error": error,
-        "page_obj": page_obj,
-        "paginator": paginator,
-        "is_paginated": page_obj.has_other_pages(),
-        "festivals": page_obj.object_list,
-        "total": paginator.count,
-        "only_active": only_active,
-        "query": query,
-        "venue_id": venue_id,
-        "sort": sort,
-        "sort_options": [
-            (value, label) for value, (label, _) in SORT_OPTIONS.items()
-        ],
-    }
-    return render(request, "festivals/festival_list.html", context)
+class FestivalListView(ListView):
+    """Список фестивалей с фильтрацией, сортировкой и пагинацией (CBV)."""
+
+    model = Festival
+    template_name = "festivals/festival_list.html"
+    context_object_name = "festivals"
+    paginate_by = PAGE_SIZE
+
+    def get_queryset(self):
+        """Сформировать queryset на основе GET-параметров формы."""
+        (
+            festivals_list,
+            self.filter_form,
+            self.only_active,
+            self.query,
+            self.venue_id,
+            self.sort,
+        ) = _festivals_queryset(self.request)
+        return festivals_list
+
+    def paginate_queryset(self, queryset, page_size):
+        """Сохранять прежнее поведение пагинации (get_page)."""
+        paginator = self.get_paginator(
+            queryset,
+            page_size,
+            orphans=self.get_paginate_orphans(),
+            allow_empty_first_page=self.get_allow_empty(),
+        )
+        page_number = self.request.GET.get(self.page_kwarg)
+        page_obj = paginator.get_page(page_number)
+        return paginator, page_obj, page_obj.object_list, page_obj.has_other_pages()
+
+    def get_context_data(self, **kwargs):
+        """Добавить в контекст форму фильтра и служебные параметры."""
+        context = super().get_context_data(**kwargs)
+        form = self.filter_form
+        error = None
+        if form.is_bound and not form.is_valid():
+            error = "Проверьте введённые значения фильтров."
+        page_obj = context.get("page_obj")
+        paginator = context.get("paginator")
+        context.update(
+            {
+                "form": form,
+                "error": error,
+                "total": paginator.count if paginator else 0,
+                "only_active": self.only_active,
+                "query": self.query,
+                "venue_id": self.venue_id,
+                "sort": self.sort,
+                "sort_options": [
+                    (value, label) for value, (label, _) in SORT_OPTIONS.items()
+                ],
+                "page_obj": page_obj,
+                "paginator": paginator,
+                "is_paginated": context.get("is_paginated", False),
+            }
+        )
+        return context
 
 
-def festival_detail(request, festival_id):
-    """Карточка фестиваля с площадкой и организатором.
+class FestivalDetailView(DetailView):
+    """Карточка фестиваля с площадкой и организатором (CBV)."""
 
-    Связанные объекты загружаются одним запросом (select_related),
-    отсутствующий фестиваль даёт ответ 404.
-    """
-    festival = get_object_or_404(
-        Festival.objects.select_related("venue", "organizer"),
-        pk=festival_id,
-    )
-    context = {
-        "festival": festival,
-        "days_left": festival.days_left(),
-    }
-    return render(request, "festivals/festival_detail.html", context)
+    model = Festival
+    template_name = "festivals/festival_detail.html"
+    context_object_name = "festival"
+    pk_url_kwarg = "festival_id"
+
+    def get_queryset(self):
+        """Загрузить связанные объекты одним запросом."""
+        return Festival.objects.select_related("venue", "organizer")
+
+    def get_context_data(self, **kwargs):
+        """Добавить вычисляемое поле «дней до фестиваля»."""
+        context = super().get_context_data(**kwargs)
+        context["days_left"] = context["festival"].days_left()
+        return context
 
 
 def _save_festival_form(form, festival=None):
-    """Проверить занятость площадки и сохранить проверенную форму.
+    """Сохранить результат площадки и обработать конфликт формы.
 
-    Занятость определяется пользовательским менеджером active(): отменённые
-    и завершённые фестивали площадку не блокируют. При редактировании
-    проверяемый объект исключается из поиска, чтобы фестиваль не конфликтовал
-    сам с собой. Ограничение базы данных остаётся последней защитой.
+    Защита работает дополнительным приёмом active(): отменённые
+    и прошедшие фестивали площадку не блокируют. При конкурентной
+    проверке записи unique-защитник в базе, чтобы фестиваль не конфликтовал
+    сам с собой. Обработка базы нужна: остаток исполняет защиту.
     """
     venue = form.cleaned_data["venue"]
     festival_date = form.cleaned_data["festival_date"]
@@ -142,7 +175,7 @@ def _save_festival_form(form, festival=None):
         busy = busy.exclude(pk=festival.pk)
     if busy.exists():
         form.add_error(
-            None, "Выбранная площадка уже занята в этот день."
+            None, "Выбранная площадка уже занята в эту дату."
         )
         return None
     try:
@@ -150,48 +183,72 @@ def _save_festival_form(form, festival=None):
             return form.save()
     except IntegrityError:
         form.add_error(
-            None, "Выбранная площадка уже занята в этот день."
+            None, "Выбранная площадка уже занята в эту дату."
         )
         return None
 
 
-def festival_create(request):
-    """Создать фестиваль через ModelForm (GET — форма, POST — запись)."""
-    if request.method == "POST":
-        form = FestivalForm(request.POST)
-        if form.is_valid():
-            festival = _save_festival_form(form)
-            if festival is not None:
-                messages.success(
-                    request, f"Фестиваль «{festival.title}» создан."
-                )
-                return redirect(festival.get_absolute_url())
-    else:
-        form = FestivalForm(initial={"festival_date": timezone.localdate()})
-    context = {"form": form, "festival": None, "action": "create"}
-    return render(request, "festivals/festival_form.html", context)
+class FestivalCreateView(CreateView):
+    """Создание фестиваля через ModelForm (CBV)."""
+
+    model = Festival
+    form_class = FestivalForm
+    template_name = "festivals/festival_form.html"
+
+    def get_initial(self):
+        """Подставить сегодняшнюю дату по умолчанию."""
+        initial = super().get_initial()
+        initial.setdefault("festival_date", timezone.localdate())
+        return initial
+
+    def get_context_data(self, **kwargs):
+        """Добавить режим формы для шаблона."""
+        context = super().get_context_data(**kwargs)
+        context["action"] = "create"
+        context["festival"] = None
+        return context
+
+    def form_valid(self, form):
+        """Сохранить фестиваль с проверкой занятости площадки."""
+        festival = _save_festival_form(form)
+        if festival is None:
+            return self.form_invalid(form)
+        self.object = festival
+        messages.success(
+            self.request, f"Фестиваль «{festival.title}» создан."
+        )
+        return redirect(festival.get_absolute_url())
 
 
-def festival_update(request, festival_id):
-    """Редактировать существующий фестиваль через instance в ModelForm."""
-    festival = get_object_or_404(Festival, pk=festival_id)
-    if request.method == "POST":
-        form = FestivalForm(request.POST, instance=festival)
-        if form.is_valid():
-            saved = _save_festival_form(form, festival)
-            if saved is not None:
-                messages.success(
-                    request, f"Фестиваль «{saved.title}» обновлён."
-                )
-                return redirect(saved.get_absolute_url())
-    else:
-        form = FestivalForm(instance=festival)
-    context = {"form": form, "festival": festival, "action": "edit"}
-    return render(request, "festivals/festival_form.html", context)
+class FestivalUpdateView(UpdateView):
+    """Редактирование существующего фестиваля (CBV)."""
+
+    model = Festival
+    form_class = FestivalForm
+    template_name = "festivals/festival_form.html"
+    pk_url_kwarg = "festival_id"
+    context_object_name = "festival"
+
+    def get_context_data(self, **kwargs):
+        """Добавить режим формы для шаблона."""
+        context = super().get_context_data(**kwargs)
+        context["action"] = "edit"
+        return context
+
+    def form_valid(self, form):
+        """Сохранить изменения с проверкой занятости площадки."""
+        saved = _save_festival_form(form, self.object)
+        if saved is None:
+            return self.form_invalid(form)
+        self.object = saved
+        messages.success(
+            self.request, f"Фестиваль «{saved.title}» обновлён."
+        )
+        return redirect(saved.get_absolute_url())
 
 
 def festival_cancel(request, festival_id):
-    """Отменить фестиваль после подтверждения (только POST меняет данные)."""
+    """Отменить фестиваль только подтверждением (только POST-кнопка)."""
     festival = get_object_or_404(Festival, pk=festival_id)
     if request.method == "POST":
         festival.cancel()
@@ -203,90 +260,93 @@ def festival_cancel(request, festival_id):
     return render(request, "festivals/festival_confirm_cancel.html", context)
 
 
-def statistics(request):
-    """Статистика по площадкам, организаторам, месяцам и статусам.
+class StatisticsView(ListView):
+    """Статистика по площадкам, организаторам, месяцам и статусам (CBV)."""
 
-    Сводные показатели считаются через aggregate(), показатели по
-    группам – через annotate() с группировкой, в том числе с условием
-    фильтрации внутри агрегатной функции. Отменённые и завершённые
-    фестивали не учитываются в загрузке площадок.
-    """
-    active = Festival.objects.active()
-    summary = active.aggregate(
-        festivals_count=Count("id"),
-        visitors_total=Coalesce(Sum("expected_visitors"), 0),
-        visitors_avg=Avg("expected_visitors"),
-        visitors_min=Min("expected_visitors"),
-        visitors_max=Max("expected_visitors"),
-        first_date=Min("festival_date"),
-        last_date=Max("festival_date"),
-    )
-    summary["cancelled_count"] = Festival.objects.cancelled().count()
-    summary["completed_count"] = Festival.objects.completed().count()
-    summary["all_count"] = Festival.objects.count()
+    template_name = "festivals/statistics.html"
+    context_object_name = "by_venue"
 
-    by_venue = (
-        Venue.objects.annotate(
-            festivals_count=Count(
-                "festivals", filter=ACTIVE_FESTIVAL_Q
-            ),
-            visitors_total=Coalesce(
-                Sum(
-                    "festivals__expected_visitors",
-                    filter=ACTIVE_FESTIVAL_Q,
+    def get_queryset(self):
+        """Вернуть группировку по площадкам как основной queryset."""
+        return (
+            Venue.objects.annotate(
+                festivals_count=Count(
+                    "festivals", filter=ACTIVE_FESTIVAL_Q
                 ),
-                0,
-            ),
+                visitors_total=Coalesce(
+                    Sum(
+                        "festivals__expected_visitors",
+                        filter=ACTIVE_FESTIVAL_Q,
+                    ),
+                    0,
+                ),
+            )
+            .order_by("-festivals_count", "name")
         )
-        .order_by("-festivals_count", "name")
-    )
-    # Выборка by_venue уже вычисляется в шаблоне: фильтруем результат в
-    # Python, чтобы не выполнять второй почти такой же SQL-запрос.
-    popular_venues = [item for item in by_venue if item.festivals_count > 1]
-    by_organizer = Organizer.objects.annotate(
-        festivals_count=Count("festivals"),
-        cancelled_count=Count(
-            "festivals",
-            filter=Q(festivals__status=FestivalStatus.CANCELLED),
-        ),
-        completed_count=Count(
-            "festivals",
-            filter=Q(festivals__status=FestivalStatus.COMPLETED),
-        ),
-    ).order_by("-festivals_count", "name")
-    by_month = (
-        active.annotate(month=TruncMonth("festival_date"))
-        .values("month")
-        .annotate(
+
+    def get_context_data(self, **kwargs):
+        """Собрать агрегаты и группировки для страницы статистики."""
+        context = super().get_context_data(**kwargs)
+        active = Festival.objects.active()
+        summary = active.aggregate(
             festivals_count=Count("id"),
             visitors_total=Coalesce(Sum("expected_visitors"), 0),
+            visitors_avg=Avg("expected_visitors"),
+            visitors_min=Min("expected_visitors"),
+            visitors_max=Max("expected_visitors"),
+            first_date=Min("festival_date"),
+            last_date=Max("festival_date"),
         )
-        .order_by("month")
-    )
+        summary["cancelled_count"] = Festival.objects.cancelled().count()
+        summary["completed_count"] = Festival.objects.completed().count()
+        summary["all_count"] = Festival.objects.count()
 
-    # Группировка ORM возвращает пары (статус, количество); список
-    # приводится к словарю, чтобы отобразить все четыре статуса, даже
-    # если для какого-то из них записей нет.
-    status_counts = dict(
-        Festival.objects.values_list("status").annotate(
-            festivals_count=Count("id")
+        by_venue = context["by_venue"]
+        popular_venues = [item for item in by_venue if item.festivals_count > 1]
+        by_organizer = Organizer.objects.annotate(
+            festivals_count=Count("festivals"),
+            cancelled_count=Count(
+                "festivals",
+                filter=Q(festivals__status=FestivalStatus.CANCELLED),
+            ),
+            completed_count=Count(
+                "festivals",
+                filter=Q(festivals__status=FestivalStatus.COMPLETED),
+            ),
+        ).order_by("-festivals_count", "name")
+        by_month = (
+            active.annotate(month=TruncMonth("festival_date"))
+            .values("month")
+            .annotate(
+                festivals_count=Count("id"),
+                visitors_total=Coalesce(Sum("expected_visitors"), 0),
+            )
+            .order_by("month")
         )
-    )
-    by_status = [
-        {
-            "status": value,
-            "label": label,
-            "festivals_count": status_counts.get(value, 0),
-        }
-        for value, label in FestivalStatus.choices
-    ]
-    context = {
-        "summary": summary,
-        "by_venue": by_venue,
-        "by_organizer": by_organizer,
-        "popular_venues": popular_venues,
-        "by_month": by_month,
-        "by_status": by_status,
-        "today": date.today(),
-    }
-    return render(request, "festivals/statistics.html", context)
+
+        status_counts = dict(
+            Festival.objects.values_list("status").annotate(
+                festivals_count=Count("id")
+            )
+        )
+        by_status = [
+            {
+                "status": value,
+                "label": label,
+                "festivals_count": status_counts.get(value, 0),
+            }
+            for value, label in FestivalStatus.choices
+        ]
+        context.update(
+            {
+                "summary": summary,
+                "by_organizer": by_organizer,
+                "popular_venues": popular_venues,
+                "by_month": by_month,
+                "by_status": by_status,
+                "today": date.today(),
+            }
+        )
+        return context
+
+
