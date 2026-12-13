@@ -81,7 +81,7 @@ def test_free_venues_query_excludes_busy(conn):
               WHERE festival_date = ? AND is_cancelled = 0
           )
         """,
-        [1000, "2026-11-14"],
+        [1000, "2027-01-15"],
     ).fetchall()
     names = [row["name"] for row in rows]
     assert "Парк Горького" not in names

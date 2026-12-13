@@ -93,3 +93,13 @@ class PagesTests(TestCase):
         self.assertContains(response, "Популярные площадки")
         self.assertContains(response, "Анна Смирнова")
         self.assertContains(response, "Завершён")
+
+    def test_home_page_is_class_based(self):
+        """Главная отрисовывается классовым представлением TemplateView."""
+        from django.views.generic import TemplateView
+
+        from homepage.views import HomePageView
+
+        self.assertTrue(issubclass(HomePageView, TemplateView))
+        response = self.client.get("/")
+        self.assertTemplateUsed(response, "homepage/index.html")

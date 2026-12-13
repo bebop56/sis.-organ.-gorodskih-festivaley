@@ -276,6 +276,16 @@ class FestivalPageTests(TestCase):
             popular, {"Парк Горького", "Набережная Тараса Шевченко"}
         )
 
+    def test_cbv_titles_come_from_mixin(self):
+        """Заголовок страницы и вкладки задаёт примесь DataMixin."""
+        response = self.client.get(reverse("festivals:list"))
+        self.assertEqual(response.context["title"], "Фестивали")
+        response = self.client.get(reverse("festivals:create"))
+        self.assertEqual(response.context["title"], "Новый фестиваль")
+        festival = self.data["food"]
+        response = self.client.get(festival.get_absolute_url())
+        self.assertEqual(response.context["title"], festival.title)
+
 
 class FestivalAdminTests(TestCase):
     """Административная панель: регистрация, списки, поиск и inlines."""

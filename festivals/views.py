@@ -18,6 +18,7 @@ from .forms import (
     FestivalFilterForm,
     FestivalForm,
 )
+from .mixins import DataMixin
 from .models import ACTIVE_STATUSES, Festival, FestivalStatus
 
 PAGE_SIZE = 3
@@ -78,9 +79,10 @@ def _festivals_queryset(request):
     return festivals_list, form, only_active, query, venue_id, sort
 
 
-class FestivalListView(ListView):
+class FestivalListView(DataMixin, ListView):
     """Список фестивалей с фильтрацией, сортировкой и пагинацией (CBV)."""
 
+    title_page = "Фестивали"
     model = Festival
     template_name = "festivals/festival_list.html"
     context_object_name = "festivals"
@@ -108,7 +110,12 @@ class FestivalListView(ListView):
         )
         page_number = self.request.GET.get(self.page_kwarg)
         page_obj = paginator.get_page(page_number)
-        return paginator, page_obj, page_obj.object_list, page_obj.has_other_pages()
+        return (
+            paginator,
+            page_obj,
+            page_obj.object_list,
+            page_obj.has_other_pages(),
+        )
 
     def get_context_data(self, **kwargs):
         """Добавить в контекст форму фильтра и служебные параметры."""
@@ -129,7 +136,8 @@ class FestivalListView(ListView):
                 "venue_id": self.venue_id,
                 "sort": self.sort,
                 "sort_options": [
-                    (value, label) for value, (label, _) in SORT_OPTIONS.items()
+                    (value, label)
+                    for value, (label, _) in SORT_OPTIONS.items()
                 ],
                 "page_obj": page_obj,
                 "paginator": paginator,
@@ -139,9 +147,10 @@ class FestivalListView(ListView):
         return context
 
 
-class FestivalDetailView(DetailView):
+class FestivalDetailView(DataMixin, DetailView):
     """Карточка фестиваля с площадкой и организатором (CBV)."""
 
+    title_page = "Карточка фестиваля"
     model = Festival
     template_name = "festivals/festival_detail.html"
     context_object_name = "festival"
@@ -152,9 +161,11 @@ class FestivalDetailView(DetailView):
         return Festival.objects.select_related("venue", "organizer")
 
     def get_context_data(self, **kwargs):
-        """Добавить вычисляемое поле «дней до фестиваля»."""
+        """Добавить вычисляемое поле «дней до фестиваля» и заголовок."""
         context = super().get_context_data(**kwargs)
-        context["days_left"] = context["festival"].days_left()
+        festival = context["festival"]
+        context["days_left"] = festival.days_left()
+        context = self.get_mixin_context(context, title=festival.title)
         return context
 
 
@@ -188,9 +199,10 @@ def _save_festival_form(form, festival=None):
         return None
 
 
-class FestivalCreateView(CreateView):
+class FestivalCreateView(DataMixin, CreateView):
     """Создание фестиваля через ModelForm (CBV)."""
 
+    title_page = "Новый фестиваль"
     model = Festival
     form_class = FestivalForm
     template_name = "festivals/festival_form.html"
@@ -220,9 +232,10 @@ class FestivalCreateView(CreateView):
         return redirect(festival.get_absolute_url())
 
 
-class FestivalUpdateView(UpdateView):
+class FestivalUpdateView(DataMixin, UpdateView):
     """Редактирование существующего фестиваля (CBV)."""
 
+    title_page = "Редактирование фестиваля"
     model = Festival
     form_class = FestivalForm
     template_name = "festivals/festival_form.html"
@@ -260,9 +273,10 @@ def festival_cancel(request, festival_id):
     return render(request, "festivals/festival_confirm_cancel.html", context)
 
 
-class StatisticsView(ListView):
+class StatisticsView(DataMixin, ListView):
     """Статистика по площадкам, организаторам, месяцам и статусам (CBV)."""
 
+    title_page = "Статистика фестивалей"
     template_name = "festivals/statistics.html"
     context_object_name = "by_venue"
 
@@ -302,7 +316,9 @@ class StatisticsView(ListView):
         summary["all_count"] = Festival.objects.count()
 
         by_venue = context["by_venue"]
-        popular_venues = [item for item in by_venue if item.festivals_count > 1]
+        popular_venues = [
+            item for item in by_venue if item.festivals_count > 1
+        ]
         by_organizer = Organizer.objects.annotate(
             festivals_count=Count("festivals"),
             cancelled_count=Count(
@@ -348,5 +364,3 @@ class StatisticsView(ListView):
             }
         )
         return context
-
-

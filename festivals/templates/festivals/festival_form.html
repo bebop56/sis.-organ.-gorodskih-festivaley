@@ -1,13 +1,9 @@
 {% extends "base.html" %}
 
-{% block title %}
-    {% if action == "create" %}Создание фестиваля{% else %}Редактирование фестиваля{% endif %} – FestCity
-{% endblock %}
+{% block title %}{{ title }} – FestCity{% endblock %}
 
 {% block content %}
-    <h1 class="mb-4">
-        {% if action == "create" %}Новый фестиваль{% else %}Редактирование фестиваля{% endif %}
-    </h1>
+    <h1 class="mb-4">{{ title }}</h1>
 
     <div class="card shadow-sm">
         <div class="card-body">
