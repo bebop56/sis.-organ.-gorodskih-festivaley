@@ -5,7 +5,8 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
+from django.core.management.color import no_style
+from django.db import connection, transaction
 
 from festivals.models import Festival, FestivalStatus
 from organizers.models import Organizer
@@ -87,6 +88,14 @@ class Command(BaseCommand):
                     for row in festivals
                 ]
             )
+            # PostgreSQL не обновляет sequence при вставке явных ID.
+            # Без сброса следующая запись из интерфейса получила бы
+            # занятый первичный ключ. Для SQLite список команд пуст.
+            with connection.cursor() as cursor:
+                for statement in connection.ops.sequence_reset_sql(
+                    no_style(), [Venue, Organizer, Festival]
+                ):
+                    cursor.execute(statement)
         self.stdout.write(
             self.style.SUCCESS(
                 f"venues: {Venue.objects.count()}, "

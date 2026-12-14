@@ -154,3 +154,6 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Каталог JSON-файлов данных консольной версии (ПР2–ПР3)
 DATA_DIR = BASE_DIR / 'data'
+
+# Версия приложения: выводится в health-check и журналах (ПР14).
+APP_VERSION = '14.0-dev'

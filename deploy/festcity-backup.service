@@ -1,0 +1,13 @@
+[Unit]
+Description=FestCity database and media backup
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=festcity
+Group=festcity
+EnvironmentFile=/etc/festcity/festcity.env
+ExecStart=/opt/festcity/deploy/backup.sh
+Nice=10
+IOSchedulingClass=idle

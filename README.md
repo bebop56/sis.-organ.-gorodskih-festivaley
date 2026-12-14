@@ -322,3 +322,43 @@ Slug площадки строится как `slugify(unidecode(name)) + "-" + 
   через POST и загрузка изображений.
 
 В планах: регистрация организаторов, API, контейнеризация и CI/CD.
+
+## Production-развёртывание (ПР14)
+
+Приложение разворачивается на Ubuntu Server по схеме
+**Nginx → Gunicorn → Django → PostgreSQL**. Nginx завершает TLS, отдаёт
+статику и медиа, ограничивает частоту запросов к админке и формам.
+Gunicorn работает под отдельным пользователем `festcity` и управляется
+systemd. Секреты хранятся в `/etc/festcity/festcity.env` и не попадают
+в репозиторий.
+
+| Компонент | Файл / команда |
+|-----------|----------------|
+| Настройки production | `festcity/settings_prod.py`, `DJANGO_SETTINGS_MODULE=festcity.settings_prod` |
+| WSGI-сервер | `gunicorn.conf.py`, `deploy/festcity.service` |
+| Обратный прокси и TLS | `deploy/nginx/festcity.conf` |
+| База данных | PostgreSQL, параметры в `deploy/festcity.env.example` |
+| Первый деплой | `sudo DOMAIN=festcity.example.ru bash deploy/bootstrap.sh` |
+| Обновление | `sudo bash deploy/deploy.sh` |
+| Health-check | `GET /healthz/` (200 — приложение и БД доступны) |
+| Мониторинг | `deploy/festcity-health.timer`, `deploy/server_report.sh`, journald |
+| Резервные копии | `deploy/festcity-backup.timer`, `deploy/backup.sh` |
+| Firewall и защита | UFW (`OpenSSH`, `Nginx Full`), fail2ban, `deploy/sshd_festcity.conf` |
+
+Локальная проверка production-настроек:
+
+```powershell
+$env:DJANGO_SECRET_KEY = "local-check-only-long-random-value"
+$env:DJANGO_SETTINGS_MODULE = "festcity.settings_prod"
+.\venv\Scripts\python.exe manage.py check --deploy
+```
+
+После деплоя:
+
+```bash
+curl -k https://localhost/healthz/
+systemctl status festcity nginx postgresql
+journalctl -u festcity -n 50 --no-pager
+ufw status verbose
+```
+

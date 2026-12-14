@@ -12,6 +12,11 @@ tmp/
 db.sqlite3
 *.log
 media/
+staticfiles/
+.env
+
+# Кэш инструментов
+pip-*
 
 # IDE
 .idea/

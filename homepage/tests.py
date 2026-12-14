@@ -1,6 +1,8 @@
-"""Тесты страниц веб-интерфейса FestCity (ПР9–ПР10)."""
+"""Тесты страниц веб-интерфейса FestCity (ПР9–ПР10, health-check ПР14)."""
 from datetime import date
+from unittest import mock
 
+from django.db import DatabaseError
 from django.test import TestCase
 
 from festcity.context_processors import site_info
@@ -103,3 +105,34 @@ class PagesTests(TestCase):
         self.assertTrue(issubclass(HomePageView, TemplateView))
         response = self.client.get("/")
         self.assertTemplateUsed(response, "homepage/index.html")
+
+
+class HealthCheckTests(TestCase):
+    """Проверка служебного адреса мониторинга (ПР14)."""
+
+    def test_health_check_returns_ok(self):
+        """Health-check отвечает 200 и подтверждает доступ к базе."""
+        response = self.client.get("/healthz/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "ok")
+        self.assertEqual(response.json()["database"], "ok")
+        self.assertEqual(response["Cache-Control"], "no-store")
+
+    def test_health_check_is_available_without_authorization(self):
+        """Мониторинг обращается к адресу без входа в систему."""
+        response = self.client.get("/healthz/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/json")
+        self.assertTrue(response.json()["version"])
+
+    def test_health_check_reports_database_failure(self):
+        """При недоступной базе health-check отвечает 503."""
+        with mock.patch(
+            "festcity.health.connection.cursor",
+            side_effect=DatabaseError("database is down"),
+        ), self.assertLogs("festcity.health", level="ERROR"):
+            response = self.client.get("/healthz/")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["status"], "error")
+        self.assertEqual(response.json()["database"], "error")
+        self.assertEqual(response["Cache-Control"], "no-store")

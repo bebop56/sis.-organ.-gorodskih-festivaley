@@ -1,0 +1,13 @@
+[Unit]
+Description=FestCity health-check (HTTP + database)
+After=network-online.target festcity.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=festcity
+Group=festcity
+Environment=HEALTH_URL=https://localhost/healthz/
+ExecStart=/opt/festcity/deploy/healthcheck.sh
+StandardOutput=journal
+StandardError=journal

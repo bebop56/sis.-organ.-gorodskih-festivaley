@@ -1,0 +1,18 @@
+# FestCity: защита Nginx и формы входа от перебора (ПР14).
+[festcity-nginx-http-auth]
+enabled = true
+port = http,https
+filter = nginx-http-auth
+logpath = /var/log/nginx/festcity.error.log
+maxretry = 5
+findtime = 10m
+bantime = 1h
+
+[festcity-nginx-botsearch]
+enabled = true
+port = http,https
+filter = nginx-botsearch
+logpath = /var/log/nginx/festcity.access.log
+maxretry = 10
+findtime = 10m
+bantime = 1h

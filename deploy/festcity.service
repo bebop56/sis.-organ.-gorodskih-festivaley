@@ -1,0 +1,31 @@
+[Unit]
+Description=FestCity — Django application (Gunicorn)
+Documentation=https://github.com/bebop56/sis.-organ.-gorodskih-festivaley
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=notify
+User=festcity
+Group=www-data
+WorkingDirectory=/opt/festcity
+EnvironmentFile=/etc/festcity/festcity.env
+Environment=DJANGO_SETTINGS_MODULE=festcity.settings_prod
+RuntimeDirectory=festcity
+RuntimeDirectoryMode=0750
+ExecStart=/opt/festcity/venv/bin/gunicorn --no-control-socket --config /opt/festcity/gunicorn.conf.py festcity.wsgi:application
+ExecReload=/bin/kill -s HUP $MAINPID
+KillMode=mixed
+TimeoutStopSec=10
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/festcity /var/log/festcity
+Restart=always
+RestartSec=3
+UMask=0027
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
